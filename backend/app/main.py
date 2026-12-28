@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 
 app = FastAPI(
-    title="Spend It Right API",
+    title="Creator Pilot API",
     description="AI-native creator campaign planning system",
     version="0.1.0",
 )
@@ -9,7 +9,7 @@ app = FastAPI(
 
 @app.get("/")
 def home():
-    return {"message": "Spend It Right API is running"}
+    return {"message": "Creator Pilot API is running"}
 
 
 @app.get("/health")

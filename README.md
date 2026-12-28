@@ -1,4 +1,4 @@
-# Spend It Right
+# Creator Pilot
 
 AI-native creator campaign planning system.
 
