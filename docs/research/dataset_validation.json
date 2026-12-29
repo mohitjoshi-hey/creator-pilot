@@ -1,0 +1,210 @@
+{
+  "source": {
+    "zenodo_record": 14602718,
+    "doi": "10.5281/zenodo.14602718",
+    "file": "videos.pkl",
+    "size_bytes": 62370491,
+    "md5_expected": "c87a70e4ff0c437d58513f5e60830225",
+    "md5_actual": "c87a70e4ff0c437d58513f5e60830225",
+    "checksum_verified": true,
+    "opcode_scan": {
+      "globals": {
+        "_new_Index.Index": 1,
+        "builtins.slice": 1,
+        "datetime.datetime": 1,
+        "datetime.timezone": 1,
+        "ndarray.dtype": 1,
+        "numpy._core.multiarray._reconstruct": 1,
+        "numpy.ndarray": 1,
+        "pandas._libs.internals._unpickle_block": 1,
+        "pandas.core.frame.DataFrame": 1,
+        "pandas.core.indexes.base._new_Index": 1,
+        "pandas.core.indexes.range.RangeIndex": 1,
+        "pandas.core.internals.managers.BlockManager": 1,
+        "timezone.timedelta": 1
+      },
+      "reducers": {
+        "NEWOBJ": 1,
+        "REDUCE": 1583077
+      }
+    },
+    "loaded_in_sandbox": true,
+    "sandbox": "bwrap --unshare-net --unshare-pid, env -i, read-only repo bind",
+    "credentials_present": false
+  },
+  "schema": {
+    "rows": 62389,
+    "columns": [
+      "title",
+      "view_timeseries",
+      "thumbnail_url",
+      "video_id",
+      "subscribers",
+      "channel_title",
+      "category",
+      "blacklisted",
+      "duration"
+    ],
+    "has_upload_date_column": false,
+    "non_null_counts": {
+      "title": 62389,
+      "view_timeseries": 62389,
+      "thumbnail_url": 62389,
+      "video_id": 62389,
+      "subscribers": 62389,
+      "channel_title": 62389,
+      "category": 62389,
+      "blacklisted": 1293,
+      "duration": 60975
+    }
+  },
+  "creator_depth": {
+    "unique_channels": 21834,
+    "videos_per_channel": {
+      "min": 1,
+      "median": 1.0,
+      "mean": 2.8574242007877624,
+      "max": 199
+    },
+    "channels_with_at_least": {
+      "1": 21834,
+      "2": 9128,
+      "3": 5025,
+      "5": 2537,
+      "10": 1095,
+      "20": 476
+    }
+  },
+  "observations": {
+    "first_reading_date_min": "2024-09-30",
+    "first_reading_date_max": "2024-12-04",
+    "last_reading_date_max": "2024-12-20",
+    "distinct_first_reading_dates": 59,
+    "first_readings_by_month": {
+      "2024-09": 954,
+      "2024-10": 8452,
+      "2024-11": 47232,
+      "2024-12": 5751
+    },
+    "readings_per_video": {
+      "min": 1,
+      "median": 24.0,
+      "mean": 25.374120437897705,
+      "max": 44,
+      "at_least_7": 61704,
+      "at_least_8": 61642,
+      "at_least_15": 60202,
+      "at_least_30": 24301
+    },
+    "consecutive_gaps_days": {
+      "total": 1520677,
+      "gap_1": 1299519,
+      "gap_2": 206657,
+      "gap_gt_1": 221158,
+      "max_gap": 26
+    },
+    "approx_day7_proxy": {
+      "definition": "views at calendar delta day 6 from first reading",
+      "exact_delta6_available": 53973,
+      "nearest_delta5_or_7_fallback": 7855,
+      "within_1_day_available": 61828,
+      "verified_day7_outcome": false,
+      "note": "No upload timestamp is present. Author collector selects videos uploaded the previous day, so delta-6 from first reading is an approximate day-7 proxy (roughly +/-1 day age uncertainty), not a verified day-7 outcome."
+    }
+  },
+  "blacklisted": {
+    "true_count": 1293,
+    "true_share": 0.020724807257689656,
+    "not_blacklisted_or_missing": 61096,
+    "handling": "exclude rows with blacklisted == True from modelling"
+  },
+  "duration_seconds": {
+    "non_null": 60975,
+    "missing": 1414,
+    "min": 0.0,
+    "p10": 27.0,
+    "median": 211.0,
+    "p90": 2964.199999999997,
+    "max": 3506986.0,
+    "le_60s": 17918,
+    "gt_60s": 43057,
+    "gt_600s": 19329,
+    "handling": "log1p-transformed feature plus missing indicator; outliers retained"
+  },
+  "subscribers": {
+    "non_null": 62389,
+    "median": 369000.0,
+    "min": 8460.0,
+    "max": 333000000.0,
+    "capture_timing": "subscribers is captured in the same fetch as the first view reading (the day after upload in the author's collector), so it is a post-upload observation and not a historical as-of-upload snapshot."
+  },
+  "category_distribution": {
+    "Entertainment": 13901,
+    "News & Politics": 11250,
+    "Gaming": 7689,
+    "Music": 5397,
+    "Sports": 4748,
+    "People & Blogs": 4612,
+    "Education": 3733,
+    "Howto & Style": 2996,
+    "Science & Technology": 1870,
+    "Film & Animation": 1684,
+    "Autos & Vehicles": 1635,
+    "Travel & Events": 917,
+    "Comedy": 792,
+    "Nonprofits & Activism": 677,
+    "Pets & Animals": 488
+  },
+  "temporal_splits": {
+    "train": {
+      "start": "2024-09-30",
+      "end": "2024-11-10",
+      "outcome_window_end": "2024-11-16",
+      "videos": 17804,
+      "creators": 7123,
+      "videos_with_exact_proxy_target": 14721,
+      "rows_with_ge1_usable_earlier_video": 0,
+      "creators_with_ge1_usable_earlier_video": 0,
+      "rows_with_ge3_usable_earlier_videos": 0,
+      "creators_with_ge3_usable_earlier_videos": 0,
+      "usable_history_relationships": 0
+    },
+    "calibration": {
+      "start": "2024-11-17",
+      "end": "2024-11-23",
+      "outcome_window_end": "2024-11-29",
+      "videos": 19667,
+      "creators": 8008,
+      "videos_with_exact_proxy_target": 19346,
+      "rows_with_ge1_usable_earlier_video": 539,
+      "creators_with_ge1_usable_earlier_video": 14,
+      "rows_with_ge3_usable_earlier_videos": 167,
+      "creators_with_ge3_usable_earlier_videos": 2,
+      "usable_history_relationships": 1916
+    },
+    "test": {
+      "start": "2024-11-30",
+      "end": "2024-12-04",
+      "outcome_window_end": "2024-12-10",
+      "videos": 7464,
+      "creators": 3303,
+      "videos_with_exact_proxy_target": 5988,
+      "rows_with_ge1_usable_earlier_video": 3568,
+      "creators_with_ge1_usable_earlier_video": 1229,
+      "rows_with_ge3_usable_earlier_videos": 2221,
+      "creators_with_ge3_usable_earlier_videos": 367,
+      "usable_history_relationships": 31092
+    },
+    "purge_gaps": {
+      "train_to_calibration_days": 7,
+      "calibration_to_test_days": 7,
+      "rule": "next period starts after previous period's last outcome window ends"
+    }
+  },
+  "dataset_gate": {
+    "rule": "test period must have >= 100 creators with >= 3 usable earlier videos",
+    "test_creators_with_ge3_usable_earlier_videos": 367,
+    "threshold": 100,
+    "passed": true
+  }
+}

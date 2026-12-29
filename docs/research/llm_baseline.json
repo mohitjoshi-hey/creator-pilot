@@ -1,0 +1,5 @@
+{
+  "status": "NOT RUN",
+  "reason": "GEMINI_API_KEY is not present in the environment.",
+  "note": "LLM guessing baseline was not simulated."
+}
