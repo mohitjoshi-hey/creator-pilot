@@ -1,0 +1,425 @@
+import {
+  AlertTriangle,
+  ArrowUpRight,
+  ChartNoAxesCombined,
+  FileCheck2,
+  ShieldAlert,
+  Target,
+  Wallet,
+} from 'lucide-react'
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ErrorBar,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts'
+import { formatInr, formatViews } from '../api'
+import type { CampaignOut, CreatorPlanItem } from '../types'
+import { Alert, EmptyState, Panel, SectionHeading, StatusTag } from './ui'
+
+interface ChartDatum {
+  creator_id: string
+  predicted: number
+  lower: number
+  upper: number
+  error: [number, number]
+  allocation: number
+}
+
+function compactViews(value: number): string {
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`
+  if (value >= 1_000) return `${(value / 1_000).toFixed(0)}k`
+  return String(Math.round(value))
+}
+
+function ChartTooltip({
+  active,
+  payload,
+}: {
+  active?: boolean
+  payload?: Array<{ payload?: ChartDatum }>
+}) {
+  const datum = payload?.[0]?.payload
+  if (!active || !datum) return null
+  return (
+    <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs shadow-[0_12px_28px_-16px_rgba(15,23,42,0.45)]">
+      <div className="font-semibold text-slate-950">{datum.creator_id}</div>
+      <div className="mt-1 space-y-0.5 text-slate-600">
+        <div>
+          Predicted: <span className="font-medium tabular-nums text-slate-900">{formatViews(datum.predicted)}</span> views
+        </div>
+        <div>
+          80% range: {formatViews(datum.lower)} – {formatViews(datum.upper)}
+        </div>
+        <div>Simulated allocation: {formatInr(datum.allocation)}</div>
+      </div>
+    </div>
+  )
+}
+
+function PredictedViewsChart({ items }: { items: CreatorPlanItem[] }) {
+  const data: ChartDatum[] = items
+    .filter((item) => item.selected)
+    .slice()
+    .sort((a, b) => b.predicted_views - a.predicted_views)
+    .slice(0, 12)
+    .map((item) => ({
+      creator_id: item.creator_id,
+      predicted: item.predicted_views,
+      lower: item.lower_views,
+      upper: item.upper_views,
+      error: [
+        Math.max(0, item.predicted_views - item.lower_views),
+        Math.max(0, item.upper_views - item.predicted_views),
+      ],
+      allocation: item.allocation_inr,
+    }))
+
+  if (data.length === 0) {
+    return (
+      <div className="mt-4">
+        <EmptyState
+          title="No selected creators"
+          description="There are no selected creators to chart for this revision."
+        />
+      </div>
+    )
+  }
+
+  const height = Math.max(220, data.length * 30 + 40)
+
+  return (
+    <div className="mt-4">
+      <div className="flex flex-wrap items-center gap-4 text-[11px] text-slate-500">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2 w-3 rounded-sm bg-indigo-600" aria-hidden="true" />
+          Predicted views
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-px w-3 bg-slate-500" aria-hidden="true" />
+          80% interval
+        </span>
+      </div>
+      <div style={{ height }} className="mt-2 w-full">
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart
+            data={data}
+            layout="vertical"
+            margin={{ top: 4, right: 20, bottom: 18, left: 4 }}
+            barCategoryGap={8}
+            accessibilityLayer
+          >
+            <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" horizontal={false} />
+            <XAxis
+              type="number"
+              tick={{ fontSize: 11, fill: '#64748b' }}
+              tickFormatter={compactViews}
+              axisLine={false}
+              tickLine={false}
+              label={{
+                value: 'Views (approximate day-7 proxy)',
+                position: 'insideBottom',
+                offset: -10,
+                fill: '#64748b',
+                fontSize: 10,
+              }}
+            />
+            <YAxis
+              type="category"
+              dataKey="creator_id"
+              width={64}
+              tick={{ fontSize: 11, fill: '#334155' }}
+              axisLine={false}
+              tickLine={false}
+            />
+            <Tooltip content={<ChartTooltip />} cursor={{ fill: '#f1f5f9' }} />
+            <Bar dataKey="predicted" name="Predicted views" fill="#4f46e5" radius={[0, 4, 4, 0]}>
+              <ErrorBar dataKey="error" direction="x" width={4} stroke="#475569" />
+            </Bar>
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
+      <p className="mt-2 text-xs leading-5 text-slate-500">
+        Top {data.length} selected creators by predicted views
+        {items.length > data.length ? ` (of ${items.filter((i) => i.selected).length} selected)` : ''}.
+        Bars show model point estimates; whiskers show the 80% prediction interval.
+      </p>
+    </div>
+  )
+}
+
+function MetricLabel({ children }: { children: React.ReactNode }) {
+  return <dt className="cp-eyebrow text-slate-500">{children}</dt>
+}
+
+function ConstraintLabel({ children }: { children: React.ReactNode }) {
+  return <dt className="cp-eyebrow text-slate-500">{children}</dt>
+}
+
+export function OverviewTab({
+  campaign,
+  onOpenCreators,
+}: {
+  campaign: CampaignOut
+  onOpenCreators: () => void
+}) {
+  const revision = campaign.current_revision
+  const items = revision.items
+  const selected = items.filter((item) => item.selected)
+  const sufficientHistory = selected.filter((item) => item.history.sufficient_history).length
+  const conflictCount = items.filter((item) => item.conflict.active).length
+  const reviewCount = items.filter(
+    (item) => item.auditor.review_required && !item.conflict.active,
+  ).length
+  const allocatedShare =
+    revision.budget_inr > 0
+      ? Math.min(100, Math.max(0, (revision.allocated_inr / revision.budget_inr) * 100))
+      : 0
+  const constraints = revision.constraints
+
+  return (
+    <div className="cp-fade-in space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <div className="cp-eyebrow text-indigo-600">Plan intelligence</div>
+          <h2 className="mt-1 text-xl font-semibold tracking-[-0.025em] text-slate-950">
+            Campaign overview
+          </h2>
+          <p className="mt-1.5 max-w-3xl text-sm leading-5 text-slate-500">
+            Predicted outcomes are model estimates on an{' '}
+            {revision.items[0]?.prediction.target_label ?? 'APPROXIMATE DAY-7 PROXY'}. Prices and
+            allocations are {revision.pricing_label}.
+          </p>
+        </div>
+        <StatusTag tone="neutral">Solver: {revision.solver_status}</StatusTag>
+      </div>
+
+      {(conflictCount > 0 || reviewCount > 0) && (
+        <Alert tone="warning" className="border-amber-200/80 bg-amber-50/70 shadow-[0_14px_34px_-28px_rgba(180,83,9,0.55)]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-start gap-2">
+              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>
+                {conflictCount > 0 && (
+                  <>
+                    <strong>{conflictCount}</strong> creator{conflictCount === 1 ? '' : 's'} with
+                    a rising-topic conflict cap — verify before paying.{' '}
+                  </>
+                )}
+                {reviewCount > 0 && (
+                  <>
+                    <strong>{reviewCount}</strong> additional creator
+                    {reviewCount === 1 ? '' : 's'} flagged for human review.
+                  </>
+                )}{' '}
+                Flags are review signals, not fraud accusations.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenCreators}
+              className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-white px-2.5 py-1 text-xs font-medium text-amber-900 transition-colors hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2"
+            >
+              Review creators
+              <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        </Alert>
+      )}
+
+      <div className="grid gap-4 md:grid-cols-2">
+        <Panel className="border-t-2 border-t-slate-900 p-5">
+          <div className="flex items-center justify-between gap-3">
+            <MetricLabel>Total campaign budget</MetricLabel>
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-600">
+              <Wallet className="h-4 w-4" aria-hidden="true" />
+            </span>
+          </div>
+          <div className="mt-2 text-3xl font-semibold tracking-[-0.035em] tabular-nums text-slate-950">
+            {formatInr(revision.budget_inr)}
+          </div>
+          <p className="mt-1 text-xs text-slate-500">Manager-defined budget constraint</p>
+
+          <dl className="mt-5 grid grid-cols-2 gap-4 border-t border-slate-100 pt-4">
+            <div>
+              <MetricLabel>Simulated allocated</MetricLabel>
+              <dd className="mt-1 text-base font-semibold tabular-nums text-slate-950">
+                {formatInr(revision.allocated_inr)}
+              </dd>
+            </div>
+            <div>
+              <MetricLabel>Remaining</MetricLabel>
+              <dd className="mt-1 text-base font-semibold tabular-nums text-slate-950">
+                {formatInr(revision.remaining_inr)}
+              </dd>
+            </div>
+          </dl>
+          <div className="mt-4">
+            <div
+              className="h-2 w-full overflow-hidden rounded-full bg-slate-100"
+              role="img"
+              aria-label={`${allocatedShare.toFixed(1)}% of budget allocated`}
+            >
+              <div
+                className="h-full rounded-full bg-indigo-600"
+                style={{ width: `${allocatedShare}%` }}
+              />
+            </div>
+            <div className="mt-2 flex justify-between text-[11px] text-slate-500">
+              <span className="font-medium tabular-nums text-slate-600">
+                {allocatedShare.toFixed(1)}% allocated
+              </span>
+              <span>SIMULATED prices</span>
+            </div>
+          </div>
+        </Panel>
+
+        <Panel className="border-t-2 border-t-indigo-500 p-5">
+          <div className="flex items-center justify-between gap-3">
+            <MetricLabel>Predicted total views</MetricLabel>
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-600">
+              <Target className="h-4 w-4" aria-hidden="true" />
+            </span>
+          </div>
+          <div className="mt-2 flex flex-wrap items-baseline gap-2">
+            <span className="text-3xl font-semibold tracking-[-0.035em] tabular-nums text-slate-950">
+              {formatViews(revision.predicted_total_views)}
+            </span>
+            <StatusTag tone={revision.predictor_mode === 'dummy' ? 'danger' : 'accent'}>
+              {revision.prediction_label}
+            </StatusTag>
+          </div>
+          <p className="mt-1 text-xs leading-5 text-slate-500">
+            80% summed range{' '}
+            <span className="tabular-nums text-slate-600">
+              {formatViews(revision.lower_total_views)} – {formatViews(revision.upper_total_views)}
+            </span>{' '}
+            (approximate day-7 proxy, not realised views)
+          </p>
+
+          <dl className="mt-5 grid grid-cols-2 gap-4 border-t border-slate-100 pt-4">
+            <div>
+              <MetricLabel>Creators selected</MetricLabel>
+              <dd className="mt-1 text-base font-semibold tabular-nums text-slate-950">
+                {selected.length}
+              </dd>
+            </div>
+            <div>
+              <MetricLabel>Sufficient history</MetricLabel>
+              <dd className="mt-1 text-base font-semibold tabular-nums text-slate-950">
+                {sufficientHistory}
+                <span className="text-sm font-normal text-slate-500"> / {selected.length}</span>
+              </dd>
+            </div>
+          </dl>
+          <p className="mt-4 text-[11px] leading-4 text-slate-500">
+            Sufficient history means ≥3 completed earlier approximate day-7 outcomes.
+          </p>
+        </Panel>
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+        <Panel className="p-5">
+          <SectionHeading
+            eyebrow="Reach model"
+            icon={<ChartNoAxesCombined className="h-4 w-4" />}
+            title="Predicted reach by selected creator"
+            description="Compare point estimates across the current allocation."
+          />
+          <PredictedViewsChart items={items} />
+        </Panel>
+
+        <Panel className="p-5">
+          <SectionHeading
+            eyebrow="Brief"
+            icon={<FileCheck2 className="h-4 w-4" />}
+            title="Brief and constraints"
+          />
+          <dl className="mt-4 space-y-4 text-sm">
+            <div>
+              <ConstraintLabel>Goal</ConstraintLabel>
+              <dd className="mt-1 leading-5 text-slate-700">{campaign.parsed.goal}</dd>
+            </div>
+            <div className="border-t border-slate-100 pt-3.5">
+              <ConstraintLabel>Priorities</ConstraintLabel>
+              <dd className="mt-1.5 flex flex-wrap gap-1.5">
+                {constraints.priorities.length > 0 ? (
+                  constraints.priorities.map((priority) => (
+                    <StatusTag key={priority} tone="accent">
+                      {priority}
+                    </StatusTag>
+                  ))
+                ) : (
+                  <span className="text-slate-500">None specified</span>
+                )}
+              </dd>
+            </div>
+            <div className="grid grid-cols-2 gap-3 border-t border-slate-100 pt-3.5">
+              <div>
+                <ConstraintLabel>Mandatory</ConstraintLabel>
+                <dd className="mt-1 text-slate-700">
+                  {constraints.included_creators.length > 0
+                    ? constraints.included_creators.join(', ')
+                    : 'None'}
+                </dd>
+              </div>
+              <div>
+                <ConstraintLabel>Excluded</ConstraintLabel>
+                <dd className="mt-1 text-slate-700">
+                  {constraints.excluded_creators.length > 0
+                    ? constraints.excluded_creators.join(', ')
+                    : 'None'}
+                </dd>
+              </div>
+            </div>
+            <div className="border-t border-slate-100 pt-3.5">
+              <ConstraintLabel>Parsed via</ConstraintLabel>
+              <dd className="mt-1 text-slate-700">
+                {campaign.parsed.parse_method} · Platform {constraints.platform}
+              </dd>
+            </div>
+            {campaign.parsed.warnings.length > 0 && (
+              <div className="border-t border-slate-100 pt-3.5">
+                <ConstraintLabel>Parser warnings</ConstraintLabel>
+                <dd className="mt-1">
+                  <ul className="list-disc space-y-1 pl-4 text-xs text-amber-700">
+                    {campaign.parsed.warnings.map((warning) => (
+                      <li key={warning}>{warning}</li>
+                    ))}
+                  </ul>
+                </dd>
+              </div>
+            )}
+          </dl>
+        </Panel>
+      </div>
+
+      <Panel className="relative overflow-hidden border-amber-200/80 bg-amber-50/50 p-5">
+        <div
+          className="absolute inset-y-0 left-0 w-1 bg-amber-400"
+          aria-hidden="true"
+        />
+        <div className="flex items-start gap-3">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-amber-200 bg-amber-100/80 text-amber-800">
+            <AlertTriangle className="h-4 w-4" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <div className="cp-eyebrow text-amber-700/80">Falsifiability</div>
+            <h2 className="mt-1 text-base font-semibold tracking-[-0.015em] text-amber-950">
+              What could prove this plan wrong?
+            </h2>
+            <ul className="mt-3 list-disc space-y-2 pl-4 text-sm leading-6 text-amber-950/90">
+              {revision.explanations.what_could_prove_this_wrong.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      </Panel>
+    </div>
+  )
+}
