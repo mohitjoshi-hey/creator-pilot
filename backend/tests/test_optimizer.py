@@ -43,7 +43,7 @@ def test_changing_predictions_changes_plan():
 
 
 def test_service_plan_changes_when_predictor_predictions_change():
-    sentence = "Plan a YouTube campaign with ₹10 lakh for education creators."
+    sentence = "Plan a YouTube campaign with ₹10 lakh."
     service_a = CampaignService(predictor=MutablePredictor("CP-010"))
     plan_a = service_a.create_campaign(sentence)
     service_b = CampaignService(predictor=MutablePredictor("CP-011"))

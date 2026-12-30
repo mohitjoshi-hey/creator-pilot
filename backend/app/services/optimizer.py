@@ -1,8 +1,8 @@
-"""PuLP campaign optimisation."""
+"""PuLP campaign optimisation with relevance filtering and budget-share constraints."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import pulp
 
@@ -16,6 +16,7 @@ class OptimizerCandidate:
     mandatory: bool = False
     excluded: bool = False
     spend_cap_inr: float | None = None
+    relevant: bool = True
 
 
 @dataclass
@@ -27,13 +28,27 @@ class OptimizerResult:
     remaining_inr: float
     objective_score: float
     solver_status: str
+    filtered_by_relevance_ids: list[str] = field(default_factory=list)
+    blocked_by_max_share_ids: list[str] = field(default_factory=list)
+    available_candidate_count: int = 0
+    effective_minimum_creators: int = 0
 
 
-def solve_campaign(candidates: list[OptimizerCandidate], budget_inr: float) -> OptimizerResult:
+def solve_campaign(
+    candidates: list[OptimizerCandidate],
+    budget_inr: float,
+    *,
+    max_budget_share_per_creator: float = 1.0,
+    minimum_creators: int = 1,
+) -> OptimizerResult:
     if budget_inr <= 0:
         raise ValueError("Campaign budget must be greater than zero.")
     if not candidates:
         raise ValueError("No creator candidates available for optimisation.")
+    if not 0 < max_budget_share_per_creator <= 1:
+        raise ValueError("Maximum budget share per creator must be between 0 and 1.")
+    if minimum_creators < 1:
+        raise ValueError("Minimum number of creators must be at least 1.")
 
     mandatory_ids = [c.creator_id for c in candidates if c.mandatory]
     excluded_ids = [c.creator_id for c in candidates if c.excluded]
@@ -41,9 +56,14 @@ def solve_campaign(candidates: list[OptimizerCandidate], budget_inr: float) -> O
     if overlap:
         raise ValueError(f"Creator cannot be both mandatory and excluded: {', '.join(overlap)}")
 
+    filtered_by_relevance_ids = [
+        c.creator_id for c in candidates if not c.relevant and not c.mandatory
+    ]
+    relevant_active = [c for c in candidates if c.relevant or c.mandatory]
+
     blocked_ids = [
         c.creator_id
-        for c in candidates
+        for c in relevant_active
         if c.spend_cap_inr is not None and c.price_inr > c.spend_cap_inr + 1e-9
     ]
     mandatory_blocked = sorted(set(mandatory_ids).intersection(blocked_ids))
@@ -53,30 +73,84 @@ def solve_campaign(candidates: list[OptimizerCandidate], budget_inr: float) -> O
             f"{', '.join(mandatory_blocked)}. Verify before paying or remove mandatory inclusion."
         )
 
-    mandatory_cost = sum(c.price_inr for c in candidates if c.mandatory)
+    max_share_cap = budget_inr * max_budget_share_per_creator
+    mandatory_over_share = sorted(
+        c.creator_id for c in relevant_active if c.mandatory and c.price_inr > max_share_cap + 1e-9
+    )
+    if mandatory_over_share:
+        raise ValueError(
+            "Mandatory creator price exceeds the maximum budget share per creator "
+            f"({max_budget_share_per_creator:.0%} of budget): {', '.join(mandatory_over_share)}. "
+            "Raise the share assumption or remove the mandatory inclusion."
+        )
+    blocked_by_max_share_ids = [
+        c.creator_id
+        for c in relevant_active
+        if not c.mandatory
+        and not c.excluded
+        and c.creator_id not in blocked_ids
+        and c.price_inr > max_share_cap + 1e-9
+    ]
+    blocked_by_max_share_set = set(blocked_by_max_share_ids)
+    blocked_set = set(blocked_ids)
+
+    mandatory_cost = sum(c.price_inr for c in relevant_active if c.mandatory)
     if mandatory_cost > budget_inr + 1e-9:
         raise ValueError(
             f"Mandatory creators cost ₹{mandatory_cost:,.0f}, exceeding budget ₹{budget_inr:,.0f}."
         )
 
+    available = [
+        c
+        for c in relevant_active
+        if not c.excluded
+        and c.creator_id not in blocked_set
+        and c.creator_id not in blocked_by_max_share_set
+    ]
+    if not available:
+        return OptimizerResult(
+            selected_ids=[],
+            blocked_ids=blocked_ids,
+            allocations_inr={},
+            total_allocated_inr=0.0,
+            remaining_inr=budget_inr,
+            objective_score=0.0,
+            solver_status="No eligible relevant creators",
+            filtered_by_relevance_ids=filtered_by_relevance_ids,
+            blocked_by_max_share_ids=blocked_by_max_share_ids,
+            available_candidate_count=0,
+            effective_minimum_creators=0,
+        )
+
+    affordable_count = 0
+    running_cost = 0.0
+    for price in sorted(c.price_inr for c in available):
+        if running_cost + price > budget_inr + 1e-9:
+            break
+        running_cost += price
+        affordable_count += 1
+    effective_minimum = min(minimum_creators, affordable_count)
+
     problem = pulp.LpProblem("creator_pilot_campaign", pulp.LpMaximize)
     x = {
         c.creator_id: problem.add_variable(f"select_{c.creator_id.replace('-', '_')}", cat="Binary")
-        for c in candidates
+        for c in available
     }
     problem.setObjective(
-        pulp.lpSum(c.predicted_views * c.priority_weight * x[c.creator_id] for c in candidates)
+        pulp.lpSum(c.predicted_views * c.priority_weight * x[c.creator_id] for c in available)
     )
     problem.addConstraint(
-        pulp.lpSum(c.price_inr * x[c.creator_id] for c in candidates) <= budget_inr,
+        pulp.lpSum(c.price_inr * x[c.creator_id] for c in available) <= budget_inr,
         name="budget",
     )
-
-    for c in candidates:
+    if effective_minimum > 0:
+        problem.addConstraint(
+            pulp.lpSum(x[c.creator_id] for c in available) >= effective_minimum,
+            name="minimum_creators",
+        )
+    for c in available:
         if c.mandatory:
             problem.addConstraint(x[c.creator_id] == 1, name=f"mandatory_{c.creator_id}")
-        if c.excluded or c.creator_id in blocked_ids:
-            problem.addConstraint(x[c.creator_id] == 0, name=f"excluded_{c.creator_id}")
         if c.spend_cap_inr is not None:
             problem.addConstraint(
                 c.price_inr * x[c.creator_id] <= c.spend_cap_inr,
@@ -91,11 +165,11 @@ def solve_campaign(candidates: list[OptimizerCandidate], budget_inr: float) -> O
 
     selected_ids = [
         c.creator_id
-        for c in candidates
+        for c in available
         if x[c.creator_id].value() is not None and x[c.creator_id].value() > 0.5
     ]
-    price_by_id = {c.creator_id: c.price_inr for c in candidates}
-    score_by_id = {c.creator_id: c.predicted_views * c.priority_weight for c in candidates}
+    price_by_id = {c.creator_id: c.price_inr for c in available}
+    score_by_id = {c.creator_id: c.predicted_views * c.priority_weight for c in available}
     selected_sorted = sorted(
         selected_ids,
         key=lambda cid: (price_by_id[cid], score_by_id[cid]),
@@ -111,4 +185,8 @@ def solve_campaign(candidates: list[OptimizerCandidate], budget_inr: float) -> O
         remaining_inr=max(0.0, budget_inr - total_allocated),
         objective_score=objective_score,
         solver_status=status,
+        filtered_by_relevance_ids=filtered_by_relevance_ids,
+        blocked_by_max_share_ids=blocked_by_max_share_ids,
+        available_candidate_count=len(available),
+        effective_minimum_creators=effective_minimum,
     )
