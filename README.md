@@ -135,6 +135,16 @@ python3 scripts/run_sandboxed.py backend/.venv/bin/python scripts/build_demo_cat
 python3 scripts/run_sandboxed.py backend/.venv/bin/python scripts/train_model.py
 ```
 
+Unclear creator titles exported by the sandbox build (git-ignored temporary
+file) may be labelled in resumable Gemini batches outside the sandbox; only
+label and confidence are saved, and temporary files are removed after the
+labelled rebuild:
+
+```bash
+backend/.venv/bin/python scripts/label_unclear_topics.py
+python3 scripts/run_sandboxed.py backend/.venv/bin/python scripts/build_demo_catalog.py
+```
+
 Trend snapshot (network required; snapshot through 2024-12-10 is committed):
 
 ```bash
