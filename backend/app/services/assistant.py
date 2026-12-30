@@ -1,0 +1,455 @@
+"""Computed-value answers, numeric grounding and safe fallback messages."""
+
+from __future__ import annotations
+
+import math
+import re
+from typing import Any
+
+from app.schemas.campaign import CampaignBrief, CreatorPlanItem, PlanRevision
+
+CREATOR_ID_RE = re.compile(r"\bCP-\d{3}\b", re.I)
+_NUMBER_TOKEN_RE = re.compile(
+    r"(?<![\w])(-?\d[\d,]*(?:\.\d+)?)(?:\s*(lakhs?|lacs?|crores?|cr|thousand|k|l|%))?(?![\w])",
+    re.I,
+)
+_CONTEXT_NUMBER_RE = re.compile(r"\d[\d,]*(?:\.\d+)?")
+
+
+def _add_number(values: set[float], value: float) -> None:
+    if not math.isfinite(value):
+        return
+    values.add(float(value))
+    values.add(abs(float(value)))
+    if 0 <= abs(value) <= 1:
+        values.add(abs(float(value)) * 100.0)
+
+
+def _collect_context_numbers(value: Any, values: set[float]) -> None:
+    if isinstance(value, bool) or value is None:
+        return
+    if isinstance(value, (int, float)):
+        _add_number(values, float(value))
+        return
+    if isinstance(value, str):
+        for token in _CONTEXT_NUMBER_RE.findall(value):
+            try:
+                _add_number(values, float(token.replace(",", "")))
+            except ValueError:
+                continue
+        return
+    if isinstance(value, dict):
+        for key, item in value.items():
+            _collect_context_numbers(key, values)
+            _collect_context_numbers(item, values)
+        return
+    if isinstance(value, (list, tuple, set)):
+        for item in value:
+            _collect_context_numbers(item, values)
+        return
+    if hasattr(value, "model_dump"):
+        _collect_context_numbers(value.model_dump(mode="json"), values)
+
+
+def _normalize_number_token(token: str, unit: str | None) -> float:
+    value = float(token.replace(",", ""))
+    if not unit:
+        return value
+    unit_l = unit.lower()
+    if unit_l.startswith("crore") or unit_l == "cr":
+        return value * 10_000_000.0
+    if unit_l.startswith("lakh") or unit_l.startswith("lac") or unit_l == "l":
+        return value * 100_000.0
+    if unit_l in ("k", "thousand"):
+        return value * 1_000.0
+    return value
+
+
+def numbers_are_grounded(text: str, context: Any) -> bool:
+    """Reject any generated reply containing a number absent from the input context."""
+    if not text or not text.strip():
+        return False
+    allowed: set[float] = set()
+    _collect_context_numbers(context, allowed)
+    if not allowed:
+        return False
+    for match in _NUMBER_TOKEN_RE.finditer(text):
+        token, unit = match.group(1), match.group(2)
+        candidate = _normalize_number_token(token, unit)
+        if not any(math.isclose(candidate, item, rel_tol=1e-6, abs_tol=1e-6) for item in allowed):
+            return False
+    return True
+
+
+def _revision_summary(revision: PlanRevision) -> dict[str, Any]:
+    return {
+        "revision_id": revision.revision_id,
+        "version": revision.version,
+        "budget_inr": revision.budget_inr,
+        "allocated_inr": revision.allocated_inr,
+        "remaining_inr": revision.remaining_inr,
+        "predicted_total_views": revision.predicted_total_views,
+        "lower_total_views": revision.lower_total_views,
+        "upper_total_views": revision.upper_total_views,
+        "selected_creator_ids": revision.selected_creator_ids,
+        "pricing_label": revision.pricing_label,
+        "prediction_label": revision.prediction_label,
+        "target_label": revision.items[0].prediction.target_label if revision.items else "",
+        "approved": revision.approved,
+    }
+
+
+def _item_context(item: CreatorPlanItem, revision: PlanRevision) -> dict[str, Any]:
+    why_not = next(
+        (entry for entry in revision.explanations.why_not if entry.creator_id == item.creator_id),
+        None,
+    )
+    return {
+        "creator_id": item.creator_id,
+        "category_name": item.category_name,
+        "tags": item.tags,
+        "selection_status": item.selection_status,
+        "status_reason": item.status_reason,
+        "selected": item.selected,
+        "allocation_inr": item.allocation_inr,
+        "simulated_price_inr": item.simulated_price_inr,
+        "pricing_label": item.pricing_label,
+        "predicted_views": item.predicted_views,
+        "lower_views": item.lower_views,
+        "upper_views": item.upper_views,
+        "value_per_rupee": item.value_per_rupee,
+        "priority_weight": item.priority_weight,
+        "prediction_label": item.prediction_label
+        if hasattr(item, "prediction_label")
+        else item.prediction.prediction_label,
+        "target_label": item.prediction.target_label,
+        "history_count": item.history.history_count,
+        "sufficient_history": item.history.sufficient_history,
+        "history_comparison": item.history.comparison,
+        "brand_relevance": item.auditor.brand_relevance,
+        "brand_relevance_reasons": item.auditor.brand_relevance_reasons,
+        "auditor_flags": item.auditor.flags,
+        "auditor_review_required": item.auditor.review_required,
+        "conflict_active": item.conflict.active,
+        "conflict_message": item.conflict.message,
+        "conflict_spend_cap_inr": item.conflict.spend_cap_inr,
+        "why_not_reason": why_not.reason if why_not else None,
+        "why_not_substitution": why_not.substitution if why_not else None,
+    }
+
+
+def _fallback_item_answer(
+    item: CreatorPlanItem,
+    revision: PlanRevision,
+    question: str,
+) -> str:
+    why_not = next(
+        (entry for entry in revision.explanations.why_not if entry.creator_id == item.creator_id),
+        None,
+    )
+    asks_not = bool(re.search(r"\bwhy\s+not\b|\bnot\s+chosen\b|\bnot\s+selected\b", question, re.I))
+    if item.selected and not asks_not:
+        text = (
+            f"{item.creator_id} is selected in revision v{revision.version}. "
+            f"The model predicts {item.predicted_views:,.0f} views as an "
+            f"{item.prediction.target_label} (80% interval {item.lower_views:,.0f}–"
+            f"{item.upper_views:,.0f}) for a {item.pricing_label} allocation of "
+            f"₹{item.allocation_inr:,.0f}. {item.status_reason} "
+            f"Brand relevance is {item.auditor.brand_relevance:.2f}."
+        )
+        if item.auditor.brand_relevance_reasons:
+            text += f" {item.auditor.brand_relevance_reasons[0]}"
+        if item.auditor.flags:
+            text += " Auditor flags are review signals, not fraud accusations: " + " ".join(
+                item.auditor.flags
+            )
+        return text
+    if item.selected and asks_not:
+        text = (
+            f"{item.creator_id} is actually selected in revision v{revision.version} with a "
+            f"{item.pricing_label} allocation of ₹{item.allocation_inr:,.0f}. It was kept because "
+            f"its priority-weighted predicted value within budget was higher than unselected "
+            f"alternatives."
+        )
+        if item.auditor.flags:
+            text += " It still carries review flags; verify before paying."
+        return text
+    reason = why_not.reason if why_not else item.status_reason
+    text = (
+        f"{item.creator_id} is not selected in revision v{revision.version}. {reason} "
+        f"Its predicted outcome is {item.predicted_views:,.0f} views "
+        f"({item.prediction.target_label}; 80% interval {item.lower_views:,.0f}–"
+        f"{item.upper_views:,.0f}) at a {item.pricing_label} price of "
+        f"₹{item.simulated_price_inr:,.0f}."
+    )
+    if why_not and why_not.substitution:
+        text += f" {why_not.substitution}"
+    if item.conflict.verify_before_paying:
+        text += " Verify before paying; this is a review flag, not an accusation."
+    return text
+
+
+def _fallback_chosen_answer(item: CreatorPlanItem, revision: PlanRevision, assumed: bool) -> str:
+    prefix = f"Assuming you mean {item.creator_id}: " if assumed else ""
+    return prefix + _fallback_item_answer(item, revision, "why selected")
+
+
+def _resolve_target_item(
+    revision: PlanRevision, question: str, last_creator_id: str | None
+) -> tuple[CreatorPlanItem | None, str | None, bool]:
+    explicit = CREATOR_ID_RE.search(question)
+    if explicit:
+        creator_id = explicit.group(0).upper()
+        item = next((entry for entry in revision.items if entry.creator_id == creator_id), None)
+        return item, creator_id, False
+    asks_creator = bool(
+        re.search(
+            r"\b(?:this one|that one|this creator|that creator|chosen one|first one|"
+            r"pick(?:ed)? one|why did you choose|why was .* chosen)\b",
+            question,
+            re.I,
+        )
+    )
+    if not asks_creator:
+        return None, None, False
+    if last_creator_id:
+        item = next(
+            (entry for entry in revision.items if entry.creator_id == last_creator_id), None
+        )
+        if item is not None and item.selected:
+            return item, item.creator_id, True
+    selected = sorted(
+        (item for item in revision.items if item.selected),
+        key=lambda item: (item.predicted_views, item.allocation_inr),
+        reverse=True,
+    )
+    if selected:
+        return selected[0], selected[0].creator_id, True
+    return None, None, False
+
+
+def build_question_answer(
+    revision: PlanRevision,
+    brief: CampaignBrief,
+    question: str,
+    last_creator_id: str | None = None,
+) -> tuple[dict[str, Any], str, str | None]:
+    """Return computed context, deterministic fallback answer and referenced creator ID."""
+    context: dict[str, Any] = {
+        "response_task": "Answer the manager's question about the current plan.",
+        "revision": _revision_summary(revision),
+        "brief": brief.model_dump(mode="json"),
+        "given_up": revision.explanations.what_was_given_up.model_dump(mode="json"),
+        "what_could_prove_this_wrong": revision.explanations.what_could_prove_this_wrong,
+        "top_alternatives": [
+            entry.model_dump(mode="json") for entry in revision.explanations.why_not[:8]
+        ],
+    }
+    target, target_id, assumed = _resolve_target_item(revision, question, last_creator_id)
+    if explicit := CREATOR_ID_RE.search(question):
+        target_id = explicit.group(0).upper()
+        if target is None:
+            context["unrecognized_creator_id"] = target_id
+            fallback = (
+                f"{target_id} is not present in the current creator catalog, so I cannot "
+                "compare it with this plan."
+            )
+            return context, fallback, target_id
+    if target is not None:
+        context["focus_creator"] = _item_context(target, revision)
+        context["assumed_reference"] = assumed
+        fallback = (
+            _fallback_chosen_answer(target, revision, assumed)
+            if assumed
+            else _fallback_item_answer(target, revision, question)
+        )
+        return context, fallback, target_id
+
+    lowered = question.lower()
+    if re.search(
+        r"\bhow\s+much\b.{0,60}\b(?:budget|spent|used|allocated|remaining|left)\b"
+        r"|\bbudget\b.{0,30}\b(?:used|spent|remaining|left|utilisation|utilization)\b",
+        lowered,
+    ):
+        allocated_pct = (
+            round(revision.allocated_inr / revision.budget_inr * 100.0, 1)
+            if revision.budget_inr > 0
+            else 0.0
+        )
+        context["budget_usage"] = {
+            "budget_inr": revision.budget_inr,
+            "allocated_inr": revision.allocated_inr,
+            "remaining_inr": revision.remaining_inr,
+            "allocated_pct": allocated_pct,
+            "pricing_label": revision.pricing_label,
+        }
+        fallback = (
+            f"Revision v{revision.version} uses ₹{revision.allocated_inr:,.0f} of its "
+            f"₹{revision.budget_inr:,.0f} budget ({allocated_pct:.1f}%), leaving "
+            f"₹{revision.remaining_inr:,.0f} unallocated. Allocation figures are "
+            f"{revision.pricing_label}."
+        )
+        return context, fallback, target_id
+    if re.search(r"\b(?:given up|sacrific|opportunity cost|dropped|left out)\b", lowered):
+        given = revision.explanations.what_was_given_up
+        fallback = given.summary
+        if given.opportunity_cost:
+            fallback += " Top alternatives: " + ", ".join(
+                f"{item.creator_id} ({item.category_name})" for item in given.opportunity_cost[:4]
+            )
+            fallback += "."
+        return context, fallback, target_id
+    if re.search(r"\b(?:prove.*wrong|invalidate|what could change|falsif|wrong)\b", lowered):
+        fallback = " ".join(revision.explanations.what_could_prove_this_wrong[:3])
+        return context, fallback, target_id
+
+    selected_items = sorted(
+        (item for item in revision.items if item.selected),
+        key=lambda item: (item.predicted_views, item.allocation_inr),
+        reverse=True,
+    )
+    context["selected_creators"] = [_item_context(item, revision) for item in selected_items[:6]]
+    top = selected_items[0] if selected_items else None
+    target_label = context["revision"]["target_label"] or "APPROXIMATE DAY-7 PROXY"
+    fallback = (
+        f"Revision v{revision.version} selects {len(selected_items)} creators with "
+        f"₹{revision.allocated_inr:,.0f} {revision.pricing_label} allocation against a "
+        f"₹{revision.budget_inr:,.0f} budget. Predicted reach is "
+        f"{revision.predicted_total_views:,.0f} views "
+        f"(80% interval {revision.lower_total_views:,.0f}–{revision.upper_total_views:,.0f}; "
+        f"{target_label})."
+    )
+    if top is not None:
+        fallback += (
+            f" The largest selected creator by predicted reach is {top.creator_id}: "
+            f"{top.predicted_views:,.0f} views at ₹{top.allocation_inr:,.0f} "
+            f"{top.pricing_label} allocation."
+        )
+    return context, fallback, target_id
+
+
+def build_change_context(
+    previous: PlanRevision,
+    current: PlanRevision,
+    brief: CampaignBrief,
+    changes: list[str],
+    avoided_creator_ids: list[str],
+) -> tuple[dict[str, Any], str]:
+    given_up = current.explanations.what_was_given_up
+    context: dict[str, Any] = {
+        "response_task": (
+            "Briefly explain what changed in this revised plan, including creators removed or "
+            "added and the trade-off. Use only context values."
+        ),
+        "manager_request": "Plan changed by the manager's instruction.",
+        "changes": changes,
+        "revision": _revision_summary(current),
+        "previous_revision": _revision_summary(previous),
+        "brief": brief.model_dump(mode="json"),
+        "given_up": given_up.model_dump(mode="json"),
+        "avoided_creator_ids": avoided_creator_ids,
+        "top_alternatives": [
+            entry.model_dump(mode="json") for entry in current.explanations.why_not[:6]
+        ],
+    }
+    parts: list[str] = []
+    if changes:
+        parts.append(" ".join(changes))
+    if avoided_creator_ids:
+        parts.append("Excluded by the avoid constraint: " + ", ".join(avoided_creator_ids) + ".")
+    if given_up.dropped_creators:
+        parts.append(
+            "Dropped from selection: "
+            + ", ".join(
+                f"{entry['creator_id']} (₹{float(entry['allocation_inr']):,.0f} SIMULATED)"
+                for entry in given_up.dropped_creators
+            )
+            + "."
+        )
+    if given_up.added_creators:
+        parts.append(
+            "Added to selection: "
+            + ", ".join(
+                f"{entry['creator_id']} (₹{float(entry['allocation_inr']):,.0f} SIMULATED)"
+                for entry in given_up.added_creators
+            )
+            + "."
+        )
+    parts.append(
+        f"Revision v{current.version} selects {len(current.selected_creator_ids)} creators "
+        f"with ₹{current.allocated_inr:,.0f} {current.pricing_label} allocation against a "
+        f"₹{current.budget_inr:,.0f} budget, predicting {current.predicted_total_views:,.0f} "
+        f"views on an {context['revision']['target_label'] or 'APPROXIMATE DAY-7 PROXY'} "
+        f"(80% interval {current.lower_total_views:,.0f}–{current.upper_total_views:,.0f})."
+    )
+    return context, " ".join(parts)
+
+
+def build_hypothetical_context(
+    current: PlanRevision, hypothetical: PlanRevision, budget_inr: float
+) -> tuple[dict[str, Any], str]:
+    given_up = hypothetical.explanations.what_was_given_up
+    context: dict[str, Any] = {
+        "response_task": (
+            "Answer the manager's hypothetical budget question using only context values. "
+            "State clearly that the saved plan is unchanged."
+        ),
+        "hypothetical_budget_inr": budget_inr,
+        "hypothetical_revision": _revision_summary(hypothetical),
+        "current_revision": _revision_summary(current),
+        "saved_plan_unchanged": True,
+        "hypothetical_given_up": given_up.model_dump(mode="json"),
+        "top_alternatives": [
+            entry.model_dump(mode="json") for entry in hypothetical.explanations.why_not[:6]
+        ],
+    }
+    fallback = (
+        f"Hypothetical only: with a budget of ₹{budget_inr:,.0f}, the optimiser would select "
+        f"{len(hypothetical.selected_creator_ids)} creators with a "
+        f"₹{hypothetical.allocated_inr:,.0f} {hypothetical.pricing_label} allocation and predict "
+        f"{hypothetical.predicted_total_views:,.0f} views (80% interval "
+        f"{hypothetical.lower_total_views:,.0f}–{hypothetical.upper_total_views:,.0f}; "
+        "approximate day-7 proxy). "
+    )
+    if given_up.dropped_creators:
+        fallback += (
+            "Dropped in this hypothetical: "
+            + ", ".join(str(entry["creator_id"]) for entry in given_up.dropped_creators)
+            + ". "
+        )
+    if given_up.added_creators:
+        fallback += (
+            "Added in this hypothetical: "
+            + ", ".join(str(entry["creator_id"]) for entry in given_up.added_creators)
+            + ". "
+        )
+    fallback += (
+        f"The saved plan is unchanged at revision v{current.version} with a "
+        f"₹{current.budget_inr:,.0f} budget."
+    )
+    return context, fallback
+
+
+def build_approval_context(
+    revision: PlanRevision, approved: bool, message: str | None = None
+) -> tuple[dict[str, Any], str]:
+    context: dict[str, Any] = {
+        "response_task": "Respond to the manager's approval request using only context values.",
+        "revision": _revision_summary(revision),
+        "approved": approved,
+        "approval_message": message,
+    }
+    if approved:
+        fallback = message or f"Revision v{revision.version} is approved."
+    else:
+        fallback = (
+            f"Revision v{revision.version} is ready for approval: "
+            f"{len(revision.selected_creator_ids)} selected creators, "
+            f"₹{revision.allocated_inr:,.0f} {revision.pricing_label} allocation against a "
+            f"₹{revision.budget_inr:,.0f} budget, and {revision.predicted_total_views:,.0f} "
+            f"predicted views (80% interval {revision.lower_total_views:,.0f}–"
+            f"{revision.upper_total_views:,.0f}; approximate day-7 proxy). Only the Approve plan "
+            "button can approve this plan; chat messages cannot approve it. Click the Approve "
+            "plan button to confirm this revision."
+        )
+    return context, fallback

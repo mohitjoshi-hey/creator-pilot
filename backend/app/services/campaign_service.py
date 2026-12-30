@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
@@ -14,17 +15,26 @@ from app.core.config import (
 )
 from app.schemas.campaign import (
     AgentReports,
+    AssistantResponse,
     CampaignApproveResponse,
     CampaignOut,
     ConflictOut,
     CreatorPlanItem,
     ExplanationsOut,
+    MessageInterpretation,
     ParsedIntent,
     PlanConstraints,
     PlanRevision,
     RevisionSummary,
 )
-from app.services import campaign_auditor, explanations, influencer_intel, intent_parser
+from app.services import (
+    assistant,
+    campaign_auditor,
+    explanations,
+    influencer_intel,
+    intent_parser,
+    llm,
+)
 from app.services.catalog import list_creators
 from app.services.optimizer import OptimizerCandidate, solve_campaign
 from app.services.predictor import Predictor, get_predictor
@@ -155,9 +165,24 @@ class CampaignService:
                         f"Campaign Auditor: {' '.join(auditor.flags)}",
                     ],
                 )
-            priority_weight = 1.0 + 0.35 * auditor.brand_relevance
+            preferred_categories = {
+                str(category).lower() for category in parsed.preferred_categories
+            }
+            creator_category = str(creator.get("category_name", "")).lower()
+            creator_tags = {str(tag).lower() for tag in creator.get("tags", [])}
+            preferred_boost = (
+                1.5
+                if creator_category in preferred_categories
+                or preferred_categories.intersection(creator_tags)
+                else 1.0
+            )
+            priority_weight = (1.0 + 0.35 * auditor.brand_relevance) * preferred_boost
             mandatory = creator_id in parsed.included_creators
-            excluded = creator_id in parsed.excluded_creators
+            explicitly_excluded = creator_id in parsed.excluded_creators
+            avoid_excluded = intent_parser.creator_matches_avoid(
+                creator, parsed.brief.things_to_avoid
+            )
+            excluded = explicitly_excluded or avoid_excluded
             candidates.append(
                 OptimizerCandidate(
                     creator_id=creator_id,
@@ -179,6 +204,8 @@ class CampaignService:
                     "conflict": conflict,
                     "price": price,
                     "priority_weight": priority_weight,
+                    "explicitly_excluded": explicitly_excluded,
+                    "avoid_excluded": avoid_excluded,
                 }
             )
 
@@ -195,9 +222,15 @@ class CampaignService:
             conflict = entry["conflict"]
             price = entry["price"]
             selected = creator_id in selected_set
-            if creator_id in parsed.excluded_creators:
+            if entry["explicitly_excluded"]:
                 status = "excluded"
                 status_reason = "Excluded by manager constraint."
+            elif entry["avoid_excluded"]:
+                status = "excluded"
+                status_reason = (
+                    "Excluded by manager's avoid constraint: "
+                    f"{', '.join(parsed.brief.things_to_avoid)}."
+                )
             elif creator_id in blocked_set:
                 status = "blocked_by_conflict_cap"
                 status_reason = (
@@ -283,6 +316,8 @@ class CampaignService:
                 priorities=list(parsed.priorities),
                 excluded_creators=list(parsed.excluded_creators),
                 included_creators=list(parsed.included_creators),
+                things_to_avoid=list(parsed.brief.things_to_avoid),
+                preferred_categories=list(parsed.preferred_categories),
             ),
             explanations=ExplanationsOut(
                 why_not=why_not,
@@ -329,6 +364,18 @@ class CampaignService:
             agents=self._build_agents_summary(all_items, record["parsed"]),
             parsed=record["parsed"],
             approval_message=record.get("approval_message"),
+            assistant_response=record.get("assistant_response"),
+            follow_up_question=record.get("follow_up_question"),
+        )
+
+    def _follow_up_question(self, parsed: ParsedIntent) -> str | None:
+        missing_budget = any("No budget found" in warning for warning in parsed.warnings)
+        if not missing_budget:
+            return None
+        return (
+            "No budget was stated, so this first plan uses ₹10,00,000 (SIMULATED planning "
+            "default). What budget should I use? A different budget changes the selected "
+            "creators."
         )
 
     def create_campaign(self, sentence: str) -> CampaignOut:
@@ -345,6 +392,9 @@ class CampaignService:
             "parsed": parsed,
             "revisions": [revision],
             "approval_message": None,
+            "assistant_response": None,
+            "follow_up_question": self._follow_up_question(parsed),
+            "last_creator_id": None,
         }
         self._campaigns[campaign_id] = record
         return self._campaign_out(record)
@@ -355,23 +405,383 @@ class CampaignService:
             raise KeyError(campaign_id)
         return self._campaign_out(record)
 
+    def _compose_reply(
+        self, question: str, context: dict[str, Any], fallback: str
+    ) -> tuple[str, str]:
+        generated = llm.llm_compose_answer(question, context)
+        if generated and assistant.numbers_are_grounded(generated, context):
+            return generated, "ai"
+        return fallback, "fallback"
+
+    def _answer_message(
+        self,
+        record: dict[str, Any],
+        campaign_id: str,
+        sentence: str,
+        understanding_source: str = "fallback",
+    ) -> CampaignOut:
+        current = record["revisions"][-1]
+        explicit = intent_parser.CREATOR_ID_RE.search(sentence)
+        if explicit:
+            record["last_creator_id"] = explicit.group(0).upper()
+        context, fallback, target_id = assistant.build_question_answer(
+            current,
+            record["parsed"].brief,
+            sentence,
+            record.get("last_creator_id"),
+        )
+        if target_id and any(item.creator_id == target_id for item in current.items):
+            record["last_creator_id"] = target_id
+        message, source = self._compose_reply(sentence, context, fallback)
+        record["assistant_response"] = AssistantResponse(
+            route="answer_question",
+            message=message,
+            source=source,
+            understanding_source="ai" if understanding_source == "ai" else "fallback",
+            question=sentence,
+        )
+        return self._campaign_out(record)
+
+    def _simple_answer(
+        self,
+        record: dict[str, Any],
+        sentence: str,
+        message: str,
+        *,
+        follow_up: str | None = None,
+        route: str = "answer_question",
+        understanding_source: str = "fallback",
+    ) -> CampaignOut:
+        record["assistant_response"] = AssistantResponse(
+            route=route,
+            message=message,
+            source="fallback",
+            understanding_source="ai" if understanding_source == "ai" else "fallback",
+            question=sentence,
+        )
+        record["follow_up_question"] = follow_up
+        return self._campaign_out(record)
+
+    def _approval_message(
+        self,
+        record: dict[str, Any],
+        sentence: str,
+        *,
+        not_ready: bool = False,
+        understanding_source: str = "fallback",
+    ) -> CampaignOut:
+        """Explain approval without ever approving; only the Approve button approves."""
+        current = record["revisions"][-1]
+        _, fallback = assistant.build_approval_context(
+            current,
+            approved=current.approved,
+            message=record.get("approval_message") if current.approved else None,
+        )
+        if current.approved:
+            message = record.get("approval_message") or fallback
+            if not_ready:
+                message = (
+                    "This revision is already approved. Approval can only happen through the "
+                    "Approve plan button. " + message
+                )
+        elif not_ready:
+            message = (
+                "Understood - I have not approved this plan; it remains a draft. Chat messages "
+                "cannot approve a plan; only the Approve plan button can approve it. " + fallback
+            )
+        else:
+            message = fallback
+        record["assistant_response"] = AssistantResponse(
+            route="ask_to_approve",
+            message=message,
+            source="fallback",
+            understanding_source="ai" if understanding_source == "ai" else "fallback",
+            question=sentence,
+            approved=current.approved,
+        )
+        record["follow_up_question"] = None
+        return self._campaign_out(record)
+
+    def _ask_for_budget(
+        self,
+        record: dict[str, Any],
+        sentence: str,
+        understanding_source: str = "fallback",
+    ) -> CampaignOut:
+        current = record["revisions"][-1]
+        message = (
+            f"What new budget should I use? The saved plan v{current.version} still uses "
+            f"₹{current.budget_inr:,.0f}; tell me the new amount in rupees, lakh or crore "
+            "and I will re-optimise it."
+        )
+        return self._simple_answer(
+            record,
+            sentence,
+            message,
+            follow_up=message,
+            understanding_source=understanding_source,
+        )
+
+    def _hypothetical_budget(
+        self,
+        record: dict[str, Any],
+        sentence: str,
+        interpretation: MessageInterpretation,
+        interpretation_source: str = "fallback",
+    ) -> CampaignOut:
+        current = record["revisions"][-1]
+        budget = interpretation.budget_inr
+        if budget is None and interpretation.budget_delta_inr is not None:
+            budget = float(current.budget_inr) + float(interpretation.budget_delta_inr)
+        if budget is None or budget <= 0:
+            return self._simple_answer(
+                record,
+                sentence,
+                "Tell me the hypothetical budget amount and I will compare it with the saved plan "
+                "without changing it.",
+                understanding_source=interpretation_source,
+            )
+        hypothetical_parsed = record["parsed"].model_copy(deep=True)
+        hypothetical_parsed.budget_inr = float(budget)
+        hypothetical_parsed.brief.budget_inr = float(budget)
+        hypothetical_revision = self._build_revision(
+            hypothetical_parsed,
+            previous_revision=current,
+            change_summary=f"Hypothetical budget ₹{budget:,.0f} (not saved).",
+        )
+        context, fallback = assistant.build_hypothetical_context(
+            current, hypothetical_revision, float(budget)
+        )
+        message, source = self._compose_reply(sentence, context, fallback)
+        record["assistant_response"] = AssistantResponse(
+            route="answer_question",
+            message=message,
+            source=source,
+            understanding_source="ai" if interpretation_source == "ai" else "fallback",
+            question=sentence,
+        )
+        record["follow_up_question"] = None
+        return self._campaign_out(record)
+
+    def _limitation_message(
+        self,
+        record: dict[str, Any],
+        sentence: str,
+        interpretation: MessageInterpretation,
+        interpretation_source: str = "fallback",
+    ) -> CampaignOut:
+        current = record["revisions"][-1]
+        note = next(
+            (item for item in interpretation.notes if "trust" in item.lower()),
+            "Trust cannot be measured by this app; no trust metric or trust score exists.",
+        )
+        message = (
+            f"I cannot measure trust. {note} The model predicts an approximate day-7 views proxy "
+            "from public features, and Campaign Auditor flags are review signals only. I have not "
+            f"changed the saved plan; revision v{current.version} still uses "
+            f"₹{current.budget_inr:,.0f}. You can ask about measurable signals such as predicted "
+            "reach or brand relevance."
+        )
+        return self._simple_answer(
+            record, sentence, message, understanding_source=interpretation_source
+        )
+
+    def _allow_categories(
+        self,
+        record: dict[str, Any],
+        sentence: str,
+        interpretation: MessageInterpretation,
+        interpretation_source: str,
+    ) -> CampaignOut:
+        terms, _ = intent_parser.normalize_avoid_terms(interpretation.avoid_remove)
+        current_terms = record["parsed"].brief.things_to_avoid
+        matched = [
+            term
+            for term in terms
+            if any(term.lower() == current.lower() for current in current_terms)
+        ]
+        if not matched:
+            label = ", ".join(terms) if terms else "that creator category"
+            return self._simple_answer(
+                record,
+                sentence,
+                f"{label} creators are not currently excluded by the saved plan, so there is "
+                "nothing to undo and the plan is unchanged.",
+                understanding_source=interpretation_source,
+            )
+        return self._change_plan(
+            record,
+            sentence,
+            interpretation,
+            "ai" if interpretation_source == "ai" else "fallback",
+        )
+
+    def _add_categories(
+        self,
+        record: dict[str, Any],
+        sentence: str,
+        interpretation: MessageInterpretation,
+        interpretation_source: str,
+    ) -> CampaignOut:
+        source = "ai" if interpretation_source == "ai" else "fallback"
+        try:
+            candidate_parsed, changes = intent_parser.apply_refinement(
+                record["parsed"], sentence, interpretation, source
+            )
+            self._validate_constraints(candidate_parsed)
+        except ValueError:
+            requested = ", ".join(interpretation.creator_categories_add) or "that category"
+            return self._simple_answer(
+                record,
+                sentence,
+                f"I could not map '{requested}' to a creator category in the catalog, so I cannot "
+                "add matching creators and the saved plan is unchanged.",
+                understanding_source=interpretation_source,
+            )
+        previous = record["revisions"][-1]
+        candidate_revision = self._build_revision(
+            candidate_parsed,
+            previous_revision=previous,
+            change_summary=" ".join(changes),
+        )
+        selection_changed = (
+            set(candidate_revision.selected_creator_ids) != set(previous.selected_creator_ids)
+            or abs(candidate_revision.allocated_inr - previous.allocated_inr) > 0.01
+        )
+        if not selection_changed:
+            requested = ", ".join(interpretation.creator_categories_add) or "requested"
+            return self._simple_answer(
+                record,
+                sentence,
+                f"I could not add more {requested} creators: every matching creator is already "
+                "selected, or the remaining budget cannot fit another one. I have not changed the "
+                f"saved plan (revision v{previous.version}).",
+                understanding_source=interpretation_source,
+            )
+        return self._commit_revision(
+            record,
+            sentence,
+            candidate_parsed,
+            candidate_revision,
+            changes,
+            interpretation_source,
+        )
+
+    def _commit_revision(
+        self,
+        record: dict[str, Any],
+        sentence: str,
+        parsed: ParsedIntent,
+        revision: PlanRevision,
+        changes: list[str],
+        understanding_source: str = "fallback",
+    ) -> CampaignOut:
+        previous = record["revisions"][-1]
+        previously_avoided = {
+            item.creator_id
+            for item in previous.items
+            if item.selection_status == "excluded"
+            and item.status_reason.startswith("Excluded by manager's avoid constraint")
+        }
+        avoided_ids = [
+            item.creator_id
+            for item in revision.items
+            if item.selection_status == "excluded"
+            and item.status_reason.startswith("Excluded by manager's avoid constraint")
+            and item.creator_id not in previously_avoided
+        ]
+        record["parsed"] = parsed
+        record["revisions"].append(revision)
+        record["approval_message"] = None
+        record["follow_up_question"] = None
+        context, fallback = assistant.build_change_context(
+            previous, revision, parsed.brief, changes, avoided_ids
+        )
+        generated = llm.llm_compose_answer(sentence, context)
+        response_source = "fallback"
+        message = fallback
+        if generated and assistant.numbers_are_grounded(generated, context):
+            if not avoided_ids or all(creator_id in generated for creator_id in avoided_ids):
+                message = generated
+                response_source = "ai"
+        if re.search(r"\b(?:approve|approval|confirm|finali[sz]e|sign\s*off)\b", sentence, re.I):
+            summary = (
+                f"Revision v{revision.version} uses a ₹{revision.budget_inr:,.0f} budget with "
+                f"₹{revision.allocated_inr:,.0f} {revision.pricing_label} allocation across "
+                f"{len(revision.selected_creator_ids)} selected creators and "
+                f"{revision.predicted_total_views:,.0f} predicted views. "
+                "I have not approved this plan; chat messages cannot approve a plan. Click the "
+                "Approve plan button to approve it."
+            )
+            message = f"{message} {summary}"
+        record["assistant_response"] = AssistantResponse(
+            route="change_plan",
+            message=message,
+            source=response_source,
+            understanding_source="ai" if understanding_source == "ai" else "fallback",
+            question=sentence,
+            changed=changes,
+        )
+        return self._campaign_out(record)
+
+    def _change_plan(
+        self,
+        record: dict[str, Any],
+        sentence: str,
+        interpretation: MessageInterpretation | None = None,
+        interpretation_source: str | None = None,
+    ) -> CampaignOut:
+        source = "ai" if interpretation_source == "ai" else "fallback"
+        parsed, changes = intent_parser.apply_refinement(
+            record["parsed"], sentence, interpretation, source if interpretation else None
+        )
+        self._validate_constraints(parsed)
+        previous = record["revisions"][-1]
+        revision = self._build_revision(
+            parsed,
+            previous_revision=previous,
+            change_summary=" ".join(changes),
+        )
+        return self._commit_revision(
+            record, sentence, parsed, revision, changes, interpretation_source or "fallback"
+        )
+
     def refine_campaign(self, campaign_id: str, sentence: str) -> CampaignOut:
         record = self._campaigns.get(campaign_id)
         if not record:
             raise KeyError(campaign_id)
-        parsed, changes = intent_parser.apply_refinement(record["parsed"], sentence)
-        self._validate_constraints(parsed)
-        previous = record["revisions"][-1]
-        change_summary = " ".join(changes)
-        revision = self._build_revision(
-            parsed,
-            previous_revision=previous,
-            change_summary=change_summary,
+        cleaned = " ".join(sentence.strip().split())
+        interpretation, interpretation_source = intent_parser.interpret_message(
+            cleaned, record["parsed"].brief
         )
-        record["parsed"] = parsed
-        record["revisions"].append(revision)
-        record["approval_message"] = None
-        return self._campaign_out(record)
+        action = interpretation.action
+        if action in ("approval_mention", "not_ready_to_approve"):
+            return self._approval_message(
+                record,
+                cleaned,
+                not_ready=(action == "not_ready_to_approve"),
+                understanding_source=interpretation_source,
+            )
+        if action == "ask_for_budget":
+            return self._ask_for_budget(record, cleaned, interpretation_source)
+        if action == "hypothetical_budget":
+            return self._hypothetical_budget(record, cleaned, interpretation, interpretation_source)
+        if action == "explain_limitation":
+            return self._limitation_message(record, cleaned, interpretation, interpretation_source)
+        if action == "allow_categories":
+            return self._allow_categories(record, cleaned, interpretation, interpretation_source)
+        if action == "add_categories":
+            return self._add_categories(record, cleaned, interpretation, interpretation_source)
+        if action in {
+            "change_budget",
+            "exclude_categories",
+            "change_priorities",
+            "update_brief",
+        }:
+            return self._change_plan(record, cleaned, interpretation, interpretation_source)
+        return self._answer_message(
+            record, campaign_id, cleaned, understanding_source=interpretation_source
+        )
 
     def approve_campaign(self, campaign_id: str) -> CampaignApproveResponse:
         record = self._campaigns.get(campaign_id)
