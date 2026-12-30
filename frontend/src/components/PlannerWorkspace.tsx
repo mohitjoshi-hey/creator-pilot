@@ -48,7 +48,7 @@ const WORKFLOW_STAGES = [
     number: '02',
     title: 'Prediction & allocation',
     description:
-      'The trained model estimates day-7 view intervals while PuLP selects creators within budget and conflict caps.',
+      'The trained model estimates day-7 view intervals while PuLP selects creators within budget and ₹0 conflict holds.',
     icon: Layers3,
     iconClass: 'border-teal-200/80 bg-teal-50 text-teal-700',
   },

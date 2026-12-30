@@ -106,6 +106,11 @@ export function IntelligenceTab({ campaign }: { campaign: CampaignOut }) {
             </div>
           </dl>
 
+          <p className="mt-3 text-xs leading-5 text-slate-500">
+            Rising-creator review signal: {asString(intel.rising_creator_rule)} Selected creators
+            marked: {asNumber(intel.selected_rising_creators)}.
+          </p>
+
           <div className="mt-4 grid gap-5 border-t border-slate-100 pt-4 md:grid-cols-2">
             <div>
               <h3 className="cp-eyebrow text-slate-500">Feature and method notes</h3>
@@ -145,6 +150,54 @@ export function IntelligenceTab({ campaign }: { campaign: CampaignOut }) {
               ))}
             </ul>
           )}
+          <p className="mt-3 text-xs leading-5 text-slate-500">
+            Forecast window {trend.forecast_window_start} to {trend.forecast_window_end} (
+            {trend.forecast_horizon_days}-day horizon). {asString(trend.weight_assumption)}
+          </p>
+          {trend.backtest_summary && (
+            <div className="mt-4 rounded-xl border border-teal-100 bg-teal-50/40 p-4 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-semibold text-slate-950">
+                  Rolling-origin 14-day backtest vs naive last-14-days baseline
+                </h3>
+                <StatusTag tone="neutral">
+                  {trend.backtest_summary.window_count_total} windows ·{' '}
+                  {trend.backtest_summary.topic_count} topics
+                </StatusTag>
+              </div>
+              <dl className="mt-3 grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
+                <div>
+                  <dt className="cp-eyebrow text-slate-500">Model MAE (log1p)</dt>
+                  <dd className="mt-1 font-semibold tabular-nums text-slate-900">
+                    {trend.backtest_summary.mean_model_mae_log1p.toFixed(4)}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="cp-eyebrow text-slate-500">Naive MAE (log1p)</dt>
+                  <dd className="mt-1 font-semibold tabular-nums text-slate-900">
+                    {trend.backtest_summary.mean_naive_mae_log1p.toFixed(4)}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="cp-eyebrow text-slate-500">Model RMSE (log1p)</dt>
+                  <dd className="mt-1 font-semibold tabular-nums text-slate-900">
+                    {trend.backtest_summary.mean_model_rmse_log1p.toFixed(4)}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="cp-eyebrow text-slate-500">Naive RMSE (log1p)</dt>
+                  <dd className="mt-1 font-semibold tabular-nums text-slate-900">
+                    {trend.backtest_summary.mean_naive_rmse_log1p.toFixed(4)}
+                  </dd>
+                </div>
+              </dl>
+              <p className="mt-2 text-xs leading-5 text-slate-600">
+                Model lower-error wins: {trend.backtest_summary.model_wins} · naive wins:{' '}
+                {trend.backtest_summary.naive_wins}. Lower error is better.{' '}
+                {trend.backtest_summary.note}
+              </p>
+            </div>
+          )}
           {trend.topics.length === 0 ? (
             <div className="mt-4">
               <EmptyState
@@ -154,7 +207,7 @@ export function IntelligenceTab({ campaign }: { campaign: CampaignOut }) {
             </div>
           ) : (
             <div className="mt-4 overflow-x-auto rounded-lg border border-slate-200/80">
-              <table className="w-full min-w-[640px] border-collapse text-left text-sm">
+              <table className="w-full min-w-[780px] border-collapse text-left text-sm">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50/80">
                     <th className="cp-eyebrow px-4 py-2.5 font-semibold text-slate-500">Topic</th>
@@ -166,6 +219,9 @@ export function IntelligenceTab({ campaign }: { campaign: CampaignOut }) {
                     </th>
                     <th className="cp-eyebrow px-4 py-2.5 font-semibold text-slate-500">
                       Next 14-day forecast
+                    </th>
+                    <th className="cp-eyebrow px-4 py-2.5 font-semibold text-slate-500">
+                      Backtest MAE (log1p)
                     </th>
                     <th className="cp-eyebrow px-4 py-2.5 font-semibold text-slate-500">
                       Method note
@@ -185,8 +241,11 @@ export function IntelligenceTab({ campaign }: { campaign: CampaignOut }) {
                         <div className="flex items-center gap-1.5">
                           <DirectionIcon direction={topic.direction} />
                           <span className="font-medium text-slate-900">
-                            {topic.direction} {topic.growth_pct_14d >= 0 ? '+' : ''}
-                            {topic.growth_pct_14d}%
+                            {topic.direction === 'not_enough_data'
+                              ? `not enough data${topic.median_daily_views != null ? ` (median ${formatViews(topic.median_daily_views)}/day)` : ''}`
+                              : topic.topic_key === 'other'
+                                ? 'no trend effect (weight 1.0)'
+                                : `${topic.direction} ${topic.growth_pct_14d >= 0 ? '+' : ''}${topic.growth_pct_14d}%`}
                           </span>
                         </div>
                       </td>
@@ -197,6 +256,23 @@ export function IntelligenceTab({ campaign }: { campaign: CampaignOut }) {
                         {topic.next14_mean_views_forecast !== null
                           ? formatViews(topic.next14_mean_views_forecast)
                           : 'Unavailable'}
+                      </td>
+                      <td className="px-4 py-3 align-top text-xs leading-5 tabular-nums text-slate-600">
+                        {topic.backtest ? (
+                          <>
+                            <div>model {topic.backtest.model_mae_log1p.toFixed(4)}</div>
+                            <div>naive {topic.backtest.naive_mae_log1p.toFixed(4)}</div>
+                            <div className="text-slate-500">
+                              {topic.backtest.model_mae_log1p <
+                              topic.backtest.naive_mae_log1p
+                                ? 'model lower'
+                                : 'naive lower'}{' '}
+                              · {topic.backtest.window_count} windows
+                            </div>
+                          </>
+                        ) : (
+                          'Unavailable'
+                        )}
                       </td>
                       <td className="max-w-xs px-4 py-3 align-top text-xs leading-5 text-slate-500">
                         {topic.forecast_note}
@@ -209,7 +285,8 @@ export function IntelligenceTab({ campaign }: { campaign: CampaignOut }) {
           )}
           <p className="mt-3 text-xs leading-5 text-slate-500">
             As of {trend.as_of_date || campaign.as_of_date}. Wikipedia pageviews are an attention
-            proxy only, not measured creator growth.
+            proxy only, not measured creator growth. Backtest windows end on or before the as-of
+            date; model MAE and naive MAE are both shown per topic.
           </p>
         </div>
       </Panel>
@@ -229,6 +306,12 @@ export function IntelligenceTab({ campaign }: { campaign: CampaignOut }) {
               </StatusTag>
             }
           />
+          {asString(auditor.disagreement_rule) && (
+            <p className="mt-3 rounded-lg border border-amber-200/80 bg-amber-50/50 px-3.5 py-2.5 text-xs leading-5 text-amber-950">
+              <span className="font-semibold">Disagreement rule.</span>{' '}
+              {asString(auditor.disagreement_rule)}
+            </p>
+          )}
           {auditor.flagged_creators.length === 0 ? (
             <div className="mt-4">
               <EmptyState
@@ -255,7 +338,9 @@ export function IntelligenceTab({ campaign }: { campaign: CampaignOut }) {
                         </StatusTag>
                       )}
                       <StatusTag tone="neutral">
-                        {item.conflict_active ? 'Rising topic + review flag' : 'Human review'}
+                        {item.conflict_active
+                          ? 'Rising topic + review flag · ₹0 hold'
+                          : 'Human review'}
                       </StatusTag>
                     </div>
                     <ul className="mt-2 list-disc space-y-1 pl-4 text-xs leading-5 text-amber-800">
@@ -271,18 +356,39 @@ export function IntelligenceTab({ campaign }: { campaign: CampaignOut }) {
 
           {auditor.conflict_resolutions.length > 0 && (
             <div className="mt-4 border-t border-slate-100 pt-4">
-              <h3 className="cp-eyebrow text-slate-500">Conflict spend caps</h3>
+              <h3 className="cp-eyebrow text-slate-500">₹0 conflict holds</h3>
               <ul className="mt-2 space-y-2 text-sm text-slate-700">
                 {auditor.conflict_resolutions.map((conflict) => (
                   <li
                     key={String(conflict.creator_id)}
                     className="rounded-lg border border-amber-200/70 bg-amber-50/40 px-3.5 py-2.5 leading-5"
                   >
-                    <span className="font-medium text-slate-950">
-                      {String(conflict.creator_id)}
-                    </span>{' '}
-                    — cap ₹{Number(conflict.spend_cap_inr ?? 0).toLocaleString('en-IN')} ·{' '}
-                    {String(conflict.message ?? 'Verify before paying.')}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium text-slate-950">
+                        {String(conflict.creator_id)}
+                      </span>
+                      <StatusTag tone={conflict.override_applied ? 'accent' : 'warning'}>
+                        {conflict.override_applied ? 'Override applied · eligible' : 'Held · ₹0 cap'}
+                      </StatusTag>
+                      <span className="text-xs text-amber-900">
+                        {conflict.override_applied ? 'original hold cap ₹' : 'effective cap ₹'}
+                        {Number(
+                          (conflict.override_applied
+                            ? conflict.spend_cap_inr
+                            : (conflict.effective_spend_cap_inr ?? conflict.spend_cap_inr)) ?? 0,
+                        ).toLocaleString('en-IN')}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs leading-5 text-amber-900">
+                      {String(conflict.message ?? 'Verify before paying.')}
+                    </p>
+                    {conflict.evidence.length > 0 && (
+                      <ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs leading-5 text-amber-900">
+                        {conflict.evidence.map((evidence) => (
+                          <li key={evidence}>{evidence}</li>
+                        ))}
+                      </ul>
+                    )}
                   </li>
                 ))}
               </ul>

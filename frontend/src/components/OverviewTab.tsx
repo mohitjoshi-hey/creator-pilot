@@ -229,6 +229,16 @@ export function OverviewTab({
         </Alert>
       )}
 
+      {revision.go_live.warnings.length > 0 && (
+        <Alert tone="warning" title="Trend timing warning">
+          <ul className="list-disc space-y-1 pl-4 text-sm leading-5">
+            {revision.go_live.warnings.map((warning) => (
+              <li key={warning}>{warning}</li>
+            ))}
+          </ul>
+        </Alert>
+      )}
+
       {(conflictCount > 0 || reviewCount > 0) && (
         <Alert tone="warning" className="border-amber-200/80 bg-amber-50/70 shadow-[0_14px_34px_-28px_rgba(180,83,9,0.55)]">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -237,8 +247,9 @@ export function OverviewTab({
               <span>
                 {conflictCount > 0 && (
                   <>
-                    <strong>{conflictCount}</strong> creator{conflictCount === 1 ? '' : 's'} with
-                    a rising-topic conflict cap — verify before paying.{' '}
+                    <strong>{conflictCount}</strong> creator{conflictCount === 1 ? '' : 's'} held
+                    out by a rising-topic ₹0 conflict hold until human review — verify before
+                    paying.{' '}
                   </>
                 )}
                 {reviewCount > 0 && (
@@ -352,6 +363,166 @@ export function OverviewTab({
           </p>
         </Panel>
       </div>
+
+      <Panel className="p-5">
+        <SectionHeading
+          eyebrow="Timing assumption"
+          icon={<FileCheck2 className="h-4 w-4" />}
+          title="Go-live timing"
+          description={revision.go_live.assumption_note}
+          actions={
+            <StatusTag tone={revision.go_live.source === 'assumed' ? 'warning' : 'accent'}>
+              {revision.go_live.source === 'assumed' ? 'ASSUMED' : 'Manager-stated'}
+            </StatusTag>
+          }
+        />
+        <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-3">
+          <div>
+            <dt className="cp-eyebrow text-slate-500">Go-live date</dt>
+            <dd className="mt-1 font-semibold tabular-nums text-slate-950">
+              {revision.go_live.date}
+            </dd>
+          </div>
+          <div>
+            <dt className="cp-eyebrow text-slate-500">Forecast window</dt>
+            <dd className="mt-1 text-slate-800">
+              {revision.go_live.forecast_window_start} to {revision.go_live.forecast_window_end}{' '}
+              ({revision.go_live.forecast_horizon_days}-day horizon)
+            </dd>
+          </div>
+          <div>
+            <dt className="cp-eyebrow text-slate-500">Go-live source</dt>
+            <dd className="mt-1 text-slate-800">
+              {revision.go_live.source === 'manager'
+                ? 'Stated by manager in the request or refinement'
+                : 'Assumed: 7 days after the as-of date'}
+            </dd>
+          </div>
+        </dl>
+        <p className="mt-3 text-xs leading-5 text-slate-500">
+          Topic forecasts only cover the {revision.go_live.forecast_horizon_days}-day window
+          after the as-of date ({campaign.as_of_date}). Wikipedia pageviews are an attention
+          proxy only.
+        </p>
+        {revision.go_live.timing_assessments.length > 0 && (
+          <div className="mt-4 border-t border-slate-100 pt-4">
+            <div className="cp-eyebrow text-slate-500">Daily forecast path to go-live</div>
+            <ul className="mt-2 space-y-3">
+              {revision.go_live.timing_assessments.map((assessment) => (
+                <li
+                  key={assessment.topic_key}
+                  className="rounded-lg border border-slate-200 bg-slate-50/70 px-3.5 py-3 text-sm"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-950">
+                      {assessment.topic_label}
+                    </span>
+                    <StatusTag
+                      tone={
+                        assessment.timing_status === 'rising_into_go_live'
+                          ? 'accent'
+                          : assessment.timing_status === 'stable_into_go_live' ||
+                              assessment.timing_status === 'not_enough_data' ||
+                              assessment.timing_status === 'not_applicable'
+                            ? 'neutral'
+                            : 'warning'
+                      }
+                    >
+                      {assessment.timing_status.replaceAll('_', ' ')}
+                    </StatusTag>
+                  </div>
+                  {assessment.warning ? (
+                    <p className="mt-1.5 text-xs leading-5 text-amber-900">
+                      {assessment.warning}
+                    </p>
+                  ) : assessment.timing_status === 'not_enough_data' ||
+                    assessment.timing_status === 'not_applicable' ? (
+                    <p className="mt-1.5 text-xs leading-5 text-slate-600">
+                      No trend timing warning applies for this topic (not enough data or no
+                      trend effect).
+                    </p>
+                  ) : (
+                    <p className="mt-1.5 text-xs leading-5 text-slate-600">
+                      No date-specific declining-path warning applies to the selected topic at
+                      this go-live date. This is not a guarantee of creator growth.
+                    </p>
+                  )}
+                  {assessment.evidence.length > 0 && (
+                    <ul className="mt-1.5 list-disc space-y-0.5 pl-4 text-xs leading-5 text-slate-600">
+                      {assessment.evidence.map((line) => (
+                        <li key={line}>{line}</li>
+                      ))}
+                    </ul>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </Panel>
+
+      <Panel className="p-5">
+        <SectionHeading
+          eyebrow="Agent contributions"
+          icon={<ChartNoAxesCombined className="h-4 w-4" />}
+          title="How each agent shaped this plan"
+          description="Each counterfactual re-runs PuLP under the same constraints without one agent. Spend figures are SIMULATED."
+        />
+        <div className="mt-4 grid gap-3 lg:grid-cols-3">
+          {revision.agent_effects.map((effect) => {
+            const changesPlan =
+              effect.added_count > 0 || effect.dropped_count > 0 || effect.spend_shifted_inr > 0
+            return (
+              <div
+                key={effect.agent}
+                className="rounded-lg border border-slate-200/80 bg-slate-50/70 p-3.5"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-sm font-semibold text-slate-950">{effect.label}</span>
+                  <StatusTag
+                    tone={!effect.feasible ? 'warning' : changesPlan ? 'accent' : 'neutral'}
+                  >
+                    {!effect.feasible
+                      ? 'No feasible counterfactual'
+                      : changesPlan
+                        ? 'Shapes plan'
+                        : 'No change'}
+                  </StatusTag>
+                </div>
+                <p className="mt-1.5 text-xs leading-5 text-slate-500">
+                  {effect.without_agent_assumption}
+                </p>
+                <p className="mt-2 text-sm leading-5 text-slate-800">{effect.summary}</p>
+                {effect.allocation_changes.length > 0 && (
+                  <div className="mt-2 border-t border-slate-200/80 pt-2">
+                    <div className="cp-eyebrow text-slate-500">
+                      With → without agent (SIMULATED)
+                    </div>
+                    <ul className="mt-1 space-y-0.5 text-xs leading-5 text-slate-600">
+                      {effect.allocation_changes.slice(0, 3).map((change) => (
+                        <li
+                          key={change.creator_id}
+                          className="flex flex-wrap justify-between gap-2"
+                        >
+                          <span>{change.creator_id}</span>
+                          <span className="tabular-nums">
+                            {formatInr(change.with_agent_inr)} →{' '}
+                            {formatInr(change.without_agent_inr)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            )
+          })}
+        </div>
+        <p className="mt-4 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs leading-5 text-slate-600">
+          <span className="font-semibold text-slate-800">Disagreement rule.</span>{' '}
+          {revision.disagreement_rule}
+        </p>
+      </Panel>
 
       <Panel className="p-5">
         <SectionHeading
@@ -534,6 +705,15 @@ export function OverviewTab({
                   {formatInr(campaign.parsed.brief.budget_inr ?? revision.budget_inr)}
                 </dd>
               </div>
+            </div>
+            <div className="border-t border-slate-100 pt-3.5">
+              <ConstraintLabel>Go-live date</ConstraintLabel>
+              <dd className="mt-1 text-slate-700">
+                {campaign.parsed.brief.go_live_date ?? revision.go_live.date}{' '}
+                <span className="text-xs text-slate-500">
+                  ({campaign.parsed.brief.go_live_date ? 'stated by manager' : 'ASSUMED, 7 days after as-of date'})
+                </span>
+              </dd>
             </div>
             <div className="border-t border-slate-100 pt-3.5">
               <ConstraintLabel>Catalog topics</ConstraintLabel>

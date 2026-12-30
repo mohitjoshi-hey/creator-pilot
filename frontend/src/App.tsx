@@ -3,6 +3,7 @@ import {
   approveCampaign,
   createCampaign,
   fetchHealth,
+  overrideConflictCap,
   refineCampaign,
 } from './api'
 import { AppShell, type WorkspaceTab } from './components/AppShell'
@@ -105,6 +106,17 @@ export default function App() {
     }
   }
 
+  function handleOverrideConflict(creatorId: string) {
+    if (!campaign) return
+    run(
+      () => overrideConflictCap(campaign.campaign_id, creatorId, true),
+      (result) => {
+        setCampaign(result)
+        setActiveTab('creators')
+      },
+    )
+  }
+
   function handleSelectTab(tab: WorkspaceTab) {
     setError(null)
     setActiveTab(tab)
@@ -173,6 +185,7 @@ export default function App() {
                   busy={loading}
                   onExclude={(id) => handleRefine(`Exclude ${id}.`)}
                   onInclude={(id) => handleRefine(`Include ${id}.`)}
+                  onOverrideConflict={handleOverrideConflict}
                 />
               )}
               {effectiveTab === 'intelligence' && <IntelligenceTab campaign={campaign} />}
