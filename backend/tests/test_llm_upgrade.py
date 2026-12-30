@@ -1,4 +1,5 @@
 import logging
+import re
 from types import SimpleNamespace
 
 from app.schemas.campaign import CampaignBrief, MessageInterpretation
@@ -48,7 +49,7 @@ def test_structured_brief_is_mapped_validated_and_used(monkeypatch):
         topics=["AI", "software", "madeup"],
         creator_categories=["Science & Technology", "Space"],
         things_to_avoid=["no gambling", "gaming"],
-        include_creators=["CP-012", "CP-999"],
+        include_creators=["CP-012", "CP-9999"],
         exclude_creators=["CP-001"],
         assumptions=["Parsed by a mocked structured response."],
     )
@@ -77,7 +78,7 @@ def test_structured_brief_is_mapped_validated_and_used(monkeypatch):
     assert "gaming" in brief.things_to_avoid
     assert "gambling" not in brief.things_to_avoid
     assert "CP-012" in brief.include_creators
-    assert "CP-999" not in brief.include_creators
+    assert "CP-9999" not in brief.include_creators
     assert brief.exclude_creators == ["CP-001"]
     assert any("unmapped" in note.lower() for note in brief.assumptions)
     assert any("unrecognized" in note.lower() for note in brief.assumptions)
@@ -163,9 +164,20 @@ def test_refinement_routes_and_avoid_gaming_updates_plan():
     ]
     assert all(item.selection_status == "excluded" and not item.selected for item in gaming_items)
     assert "Avoiding gaming." in no_gaming.assistant_response.changed
+    avoided_ids = [
+        item.creator_id
+        for item in no_gaming.current_revision.items
+        if item.selection_status == "excluded"
+        and item.status_reason.startswith("Excluded by manager's avoid constraint")
+    ]
+    assert set(gaming_ids) <= set(avoided_ids)
+    assert len(avoided_ids) > 5
     assert "Excluded by the avoid constraint" in no_gaming.assistant_response.message
-    for creator_id in gaming_ids:
-        assert creator_id in no_gaming.assistant_response.message
+    assert (
+        f"Excluded by the avoid constraint: {len(avoided_ids)} creator(s)"
+        in no_gaming.assistant_response.message
+    )
+    assert len(re.findall(r"CP-\d+", no_gaming.assistant_response.message)) <= 5
 
     why_not = service.refine_campaign(campaign_id, "why not CP-012?")
     assert why_not.current_revision.version == 3

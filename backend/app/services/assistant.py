@@ -8,7 +8,7 @@ from typing import Any
 
 from app.schemas.campaign import CampaignBrief, CreatorPlanItem, PlanRevision
 
-CREATOR_ID_RE = re.compile(r"\bCP-\d{3}\b", re.I)
+CREATOR_ID_RE = re.compile(r"\bCP-\d{3,5}\b", re.I)
 _NUMBER_TOKEN_RE = re.compile(
     r"(?<![\w])(-?\d[\d,]*(?:\.\d+)?)(?:\s*(lakhs?|lacs?|crores?|cr|thousand|k|l|%))?(?![\w])",
     re.I,
@@ -96,6 +96,16 @@ def _revision_summary(revision: PlanRevision) -> dict[str, Any]:
         "prediction_label": revision.prediction_label,
         "target_label": revision.items[0].prediction.target_label if revision.items else "",
         "approved": revision.approved,
+        "pool_size": revision.pool_size,
+        "relevant_candidates": revision.relevant_candidates,
+        "filtered_out_by_relevance": revision.filtered_out_by_relevance,
+        "excluded_by_avoid": revision.excluded_by_avoid,
+        "eligible_candidates": revision.eligible_candidates,
+        "solve_time_ms": revision.solve_time_ms,
+        "plan_time_ms": revision.plan_time_ms,
+        "coverage_note": revision.coverage_note,
+        "shortage_warnings": revision.shortage_warnings,
+        "topic_coverage": revision.topic_coverage,
     }
 
 
@@ -108,6 +118,8 @@ def _item_context(item: CreatorPlanItem, revision: PlanRevision) -> dict[str, An
         "creator_id": item.creator_id,
         "category_name": item.category_name,
         "tags": item.tags,
+        "primary_topic": item.primary_topic,
+        "topic_confidence": item.topic_confidence,
         "selection_status": item.selection_status,
         "status_reason": item.status_reason,
         "selected": item.selected,
@@ -128,6 +140,9 @@ def _item_context(item: CreatorPlanItem, revision: PlanRevision) -> dict[str, An
         "history_comparison": item.history.comparison,
         "brand_relevance": item.auditor.brand_relevance,
         "brand_relevance_reasons": item.auditor.brand_relevance_reasons,
+        "brand_fit_reason": item.auditor.brand_fit_reason,
+        "data_completeness": item.auditor.data_completeness,
+        "data_completeness_note": item.auditor.data_completeness_note,
         "auditor_flags": item.auditor.flags,
         "auditor_review_required": item.auditor.review_required,
         "conflict_active": item.conflict.active,
@@ -294,10 +309,13 @@ def build_question_answer(
         given = revision.explanations.what_was_given_up
         fallback = given.summary
         if given.opportunity_cost:
-            fallback += " Top alternatives: " + ", ".join(
-                f"{item.creator_id} ({item.category_name})" for item in given.opportunity_cost[:4]
-            )
-            fallback += "."
+            slots = max(0, 5 - len(CREATOR_ID_RE.findall(fallback)))
+            if slots:
+                fallback += " Top alternatives: " + ", ".join(
+                    f"{item.creator_id} ({item.category_name})"
+                    for item in given.opportunity_cost[: min(4, slots)]
+                )
+                fallback += "."
         return context, fallback, target_id
     if re.search(r"\b(?:prove.*wrong|invalidate|what could change|falsif|wrong)\b", lowered):
         fallback = " ".join(revision.explanations.what_could_prove_this_wrong[:3])
@@ -328,6 +346,16 @@ def build_question_answer(
     return context, fallback, target_id
 
 
+def _bounded_examples(ids: list[str], limit: int = 5) -> tuple[int, list[str]]:
+    return len(ids), ids[:limit]
+
+
+def _more_not_listed(total: int, shown: int) -> str:
+    if total <= shown:
+        return ""
+    return f" ({total - shown} more not listed)"
+
+
 def build_change_context(
     previous: PlanRevision,
     current: PlanRevision,
@@ -336,18 +364,29 @@ def build_change_context(
     avoided_creator_ids: list[str],
 ) -> tuple[dict[str, Any], str]:
     given_up = current.explanations.what_was_given_up
+    avoided_count = len(avoided_creator_ids)
+    example_budget = 5
+    avoided_examples = avoided_creator_ids[:example_budget]
+    example_budget -= len(avoided_examples)
+    dropped_examples = given_up.dropped_creators[: max(0, example_budget)]
+    example_budget -= len(dropped_examples)
+    added_examples = given_up.added_creators[: max(0, example_budget)]
+    given_up_context = given_up.model_dump(mode="json")
+    given_up_context["dropped_creators"] = dropped_examples
+    given_up_context["added_creators"] = added_examples
     context: dict[str, Any] = {
         "response_task": (
-            "Briefly explain what changed in this revised plan, including creators removed or "
-            "added and the trade-off. Use only context values."
+            "Briefly explain what changed in this revised plan using counts and at most five "
+            "example creator IDs, never a full removed-creator list. Use only context values."
         ),
         "manager_request": "Plan changed by the manager's instruction.",
         "changes": changes,
         "revision": _revision_summary(current),
         "previous_revision": _revision_summary(previous),
         "brief": brief.model_dump(mode="json"),
-        "given_up": given_up.model_dump(mode="json"),
-        "avoided_creator_ids": avoided_creator_ids,
+        "given_up": given_up_context,
+        "avoided_creator_count": avoided_count,
+        "avoided_example_creator_ids": avoided_examples,
         "top_alternatives": [
             entry.model_dump(mode="json") for entry in current.explanations.why_not[:6]
         ],
@@ -355,25 +394,35 @@ def build_change_context(
     parts: list[str] = []
     if changes:
         parts.append(" ".join(changes))
-    if avoided_creator_ids:
-        parts.append("Excluded by the avoid constraint: " + ", ".join(avoided_creator_ids) + ".")
-    if given_up.dropped_creators:
+    if avoided_count:
+        example_text = ", ".join(avoided_examples)
         parts.append(
-            "Dropped from selection: "
-            + ", ".join(
-                f"{entry['creator_id']} (₹{float(entry['allocation_inr']):,.0f} SIMULATED)"
-                for entry in given_up.dropped_creators
-            )
+            f"Excluded by the avoid constraint: {avoided_count} creator(s)"
+            + (f"; examples: {example_text}" if example_text else "")
             + "."
+            + _more_not_listed(avoided_count, len(avoided_examples))
         )
-    if given_up.added_creators:
+    if given_up.dropped_count:
+        dropped_text = ", ".join(
+            f"{entry['creator_id']} (₹{float(entry['allocation_inr']):,.0f} SIMULATED)"
+            for entry in dropped_examples
+        )
         parts.append(
-            "Added to selection: "
-            + ", ".join(
-                f"{entry['creator_id']} (₹{float(entry['allocation_inr']):,.0f} SIMULATED)"
-                for entry in given_up.added_creators
-            )
+            f"Dropped from selection: {given_up.dropped_count} creator(s)"
+            + (f"; examples: {dropped_text}" if dropped_text else "")
             + "."
+            + _more_not_listed(given_up.dropped_count, len(dropped_examples))
+        )
+    if given_up.added_count:
+        added_text = ", ".join(
+            f"{entry['creator_id']} (₹{float(entry['allocation_inr']):,.0f} SIMULATED)"
+            for entry in added_examples
+        )
+        parts.append(
+            f"Added to selection: {given_up.added_count} creator(s)"
+            + (f"; examples: {added_text}" if added_text else "")
+            + "."
+            + _more_not_listed(given_up.added_count, len(added_examples))
         )
     parts.append(
         f"Revision v{current.version} selects {len(current.selected_creator_ids)} creators "
@@ -389,16 +438,24 @@ def build_hypothetical_context(
     current: PlanRevision, hypothetical: PlanRevision, budget_inr: float
 ) -> tuple[dict[str, Any], str]:
     given_up = hypothetical.explanations.what_was_given_up
+    example_budget = 5
+    dropped_examples = given_up.dropped_creators[:example_budget]
+    example_budget -= len(dropped_examples)
+    added_examples = given_up.added_creators[: max(0, example_budget)]
+    given_up_context = given_up.model_dump(mode="json")
+    given_up_context["dropped_creators"] = dropped_examples
+    given_up_context["added_creators"] = added_examples
     context: dict[str, Any] = {
         "response_task": (
             "Answer the manager's hypothetical budget question using only context values. "
-            "State clearly that the saved plan is unchanged."
+            "State clearly that the saved plan is unchanged, using counts and at most five "
+            "example creator IDs."
         ),
         "hypothetical_budget_inr": budget_inr,
         "hypothetical_revision": _revision_summary(hypothetical),
         "current_revision": _revision_summary(current),
         "saved_plan_unchanged": True,
-        "hypothetical_given_up": given_up.model_dump(mode="json"),
+        "hypothetical_given_up": given_up_context,
         "top_alternatives": [
             entry.model_dump(mode="json") for entry in hypothetical.explanations.why_not[:6]
         ],
@@ -411,17 +468,23 @@ def build_hypothetical_context(
         f"{hypothetical.lower_total_views:,.0f}–{hypothetical.upper_total_views:,.0f}; "
         "approximate day-7 proxy). "
     )
-    if given_up.dropped_creators:
+    if given_up.dropped_count:
+        dropped_text = ", ".join(str(entry["creator_id"]) for entry in dropped_examples)
         fallback += (
-            "Dropped in this hypothetical: "
-            + ", ".join(str(entry["creator_id"]) for entry in given_up.dropped_creators)
-            + ". "
+            f"Dropped in this hypothetical: {given_up.dropped_count} creator(s)"
+            + (f"; examples: {dropped_text}" if dropped_text else "")
+            + "."
+            + _more_not_listed(given_up.dropped_count, len(dropped_examples))
+            + " "
         )
-    if given_up.added_creators:
+    if given_up.added_count:
+        added_text = ", ".join(str(entry["creator_id"]) for entry in added_examples)
         fallback += (
-            "Added in this hypothetical: "
-            + ", ".join(str(entry["creator_id"]) for entry in given_up.added_creators)
-            + ". "
+            f"Added in this hypothetical: {given_up.added_count} creator(s)"
+            + (f"; examples: {added_text}" if added_text else "")
+            + "."
+            + _more_not_listed(given_up.added_count, len(added_examples))
+            + " "
         )
     fallback += (
         f"The saved plan is unchanged at revision v{current.version} with a "

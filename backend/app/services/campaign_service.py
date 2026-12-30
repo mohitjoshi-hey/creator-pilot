@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from datetime import UTC, datetime
+from time import perf_counter
 from typing import Any
 from uuid import uuid4
 
@@ -20,6 +21,7 @@ from app.schemas.campaign import (
     CampaignOut,
     ConflictOut,
     CreatorPlanItem,
+    CreatorSearchResponse,
     ExplanationsOut,
     MessageInterpretation,
     ParsedIntent,
@@ -39,7 +41,11 @@ from app.services.catalog import list_creators
 from app.services.optimizer import OptimizerCandidate, solve_campaign
 from app.services.predictor import Predictor, get_predictor
 from app.services.pricing import simulated_price_inr
+from app.services.topics import catalog_topic_counts
 from app.services.trend_scout import get_trend_report, match_creator_to_trend
+
+MIN_TOPIC_CREATORS = 5
+MAX_API_ALTERNATIVES = 20
 
 
 class CampaignService:
@@ -125,15 +131,19 @@ class CampaignService:
         previous_revision: PlanRevision | None,
         change_summary: str,
     ) -> PlanRevision:
+        plan_started = perf_counter()
         creators = list_creators()
+        predictions = influencer_intel.predict_creators(self.predictor, creators)
+        campaign_topics = [str(topic) for topic in parsed.campaign_topics if str(topic).strip()]
+        campaign_topic_set = set(campaign_topics)
+        topic_pool_counts = catalog_topic_counts(creators)
         items_partial: list[dict[str, Any]] = []
         candidates: list[OptimizerCandidate] = []
 
-        for creator in creators:
+        for creator, prediction in zip(creators, predictions, strict=True):
             creator_id = creator["id"]
-            prediction = influencer_intel.predict_creator(self.predictor, creator)
             history = influencer_intel.compare_with_history(creator, prediction)
-            auditor = campaign_auditor.audit_creator(creator, parsed.priorities)
+            auditor = campaign_auditor.audit_creator(creator, parsed.priorities, campaign_topics)
             trend = match_creator_to_trend(creator)
             price = simulated_price_inr(creator["subscribers"])
             conflict_active = bool(
@@ -179,10 +189,11 @@ class CampaignService:
             priority_weight = (1.0 + 0.35 * auditor.brand_relevance) * preferred_boost
             mandatory = creator_id in parsed.included_creators
             explicitly_excluded = creator_id in parsed.excluded_creators
-            avoid_excluded = intent_parser.creator_matches_avoid(
-                creator, parsed.brief.things_to_avoid
-            )
+            avoid_reason = intent_parser.avoid_match_reason(creator, parsed.brief.things_to_avoid)
+            avoid_excluded = avoid_reason is not None
             excluded = explicitly_excluded or avoid_excluded
+            primary_topic = str(creator.get("primary_topic", "other"))
+            relevant = not campaign_topics or primary_topic in campaign_topic_set
             candidates.append(
                 OptimizerCandidate(
                     creator_id=creator_id,
@@ -192,6 +203,7 @@ class CampaignService:
                     mandatory=mandatory,
                     excluded=excluded,
                     spend_cap_inr=spend_cap,
+                    relevant=relevant,
                 )
             )
             items_partial.append(
@@ -206,12 +218,23 @@ class CampaignService:
                     "priority_weight": priority_weight,
                     "explicitly_excluded": explicitly_excluded,
                     "avoid_excluded": avoid_excluded,
+                    "avoid_reason": avoid_reason,
+                    "relevant": relevant,
                 }
             )
 
-        result = solve_campaign(candidates, parsed.budget_inr)
+        solve_started = perf_counter()
+        result = solve_campaign(
+            candidates,
+            parsed.budget_inr,
+            max_budget_share_per_creator=parsed.max_budget_share_per_creator,
+            minimum_creators=parsed.minimum_creators,
+        )
+        solve_time_ms = (perf_counter() - solve_started) * 1000.0
         selected_set = set(result.selected_ids)
         blocked_set = set(result.blocked_ids)
+        max_share_blocked_set = set(result.blocked_by_max_share_ids)
+        max_share_cap = parsed.budget_inr * parsed.max_budget_share_per_creator
 
         items: list[CreatorPlanItem] = []
         for entry in items_partial:
@@ -222,14 +245,20 @@ class CampaignService:
             conflict = entry["conflict"]
             price = entry["price"]
             selected = creator_id in selected_set
+            primary_topic = str(creator.get("primary_topic", "other"))
             if entry["explicitly_excluded"]:
                 status = "excluded"
                 status_reason = "Excluded by manager constraint."
             elif entry["avoid_excluded"]:
                 status = "excluded"
+                status_reason = f"Excluded by manager's avoid constraint: {entry['avoid_reason']}."
+            elif not entry["relevant"] and not selected:
+                status = "filtered_out_by_relevance"
                 status_reason = (
-                    "Excluded by manager's avoid constraint: "
-                    f"{', '.join(parsed.brief.things_to_avoid)}."
+                    "Filtered out by relevance before optimisation: primary topic "
+                    f"'{primary_topic}' is not in campaign topic(s) "
+                    f"{', '.join(campaign_topics) or 'none'} "
+                    f"(brand fit {auditor.brand_relevance:.2f})."
                 )
             elif creator_id in blocked_set:
                 status = "blocked_by_conflict_cap"
@@ -237,19 +266,29 @@ class CampaignService:
                     "Blocked because its simulated price exceeds the auditor conflict spend cap; "
                     "verify before paying."
                 )
+            elif creator_id in max_share_blocked_set:
+                status = "not_selected"
+                status_reason = (
+                    f"Not selected: SIMULATED price ₹{price:,.0f} exceeds the max budget share "
+                    f"assumption of {parsed.max_budget_share_per_creator:.0%} "
+                    f"(₹{max_share_cap:,.0f})."
+                )
             elif selected:
                 status = "selected"
-                status_reason = (
-                    "Mandatory inclusion by manager constraint."
-                    if creator_id in parsed.included_creators
-                    else "Selected by PuLP optimisation for high priority-weighted "
-                    "predicted value within budget."
-                )
+                if creator_id in parsed.included_creators:
+                    status_reason = "Mandatory inclusion by manager constraint."
+                    if not entry["relevant"]:
+                        status_reason += " Overrides the relevance filter."
+                else:
+                    status_reason = (
+                        "Selected by PuLP optimisation for high priority-weighted "
+                        "predicted value within budget and editable assumptions."
+                    )
             else:
                 status = "not_selected"
                 status_reason = (
                     "Not selected: lower priority-weighted predicted value per simulated rupee "
-                    "under the budget constraint."
+                    "under the budget, relevance, max-share and minimum-creator constraints."
                 )
             items.append(
                 CreatorPlanItem(
@@ -257,6 +296,8 @@ class CampaignService:
                     category_id=int(creator["category_id"]),
                     category_name=creator["category_name"],
                     tags=list(creator.get("tags", [])),
+                    primary_topic=primary_topic,
+                    topic_confidence=float(creator.get("topic_confidence", 0.0) or 0.0),
                     subscribers=int(creator["subscribers"]),
                     selected=selected,
                     allocation_inr=round(result.allocations_inr.get(creator_id, 0.0), 2),
@@ -297,7 +338,62 @@ class CampaignService:
             previous_revision,
         )
         prove_wrong = explanations.build_could_prove_wrong(items, self.predictor.mode, AS_OF_DATE)
+
+        pool_size = len(creators)
+        filtered_out_by_relevance = len(result.filtered_by_relevance_ids)
+        relevant_candidates = pool_size - filtered_out_by_relevance
+        excluded_by_avoid = sum(
+            1
+            for item in items
+            if item.selection_status == "excluded"
+            and item.status_reason.startswith("Excluded by manager's avoid constraint")
+        )
+        topic_coverage = {topic: int(topic_pool_counts.get(topic, 0)) for topic in campaign_topics}
+        shortage_warnings: list[str] = []
+        for topic in campaign_topics:
+            count = topic_coverage.get(topic, 0)
+            if count == 0:
+                shortage_warnings.append(
+                    f"No creators in the pool are classified under topic '{topic}'; "
+                    "the plan cannot cover this topic from current data."
+                )
+            elif count < MIN_TOPIC_CREATORS:
+                shortage_warnings.append(
+                    f"Limited data: only {count} creator(s) in the pool are classified under "
+                    f"topic '{topic}' (fewer than {MIN_TOPIC_CREATORS}); the plan may "
+                    "under-represent this topic."
+                )
+        if relevant_candidates == 0:
+            shortage_warnings.append(
+                "No creators match the campaign topic(s) "
+                f"{', '.join(campaign_topics) or 'none'} after relevance filtering."
+            )
+        if result.effective_minimum_creators < parsed.minimum_creators:
+            shortage_warnings.append(
+                f"Requested at least {parsed.minimum_creators} creators, but only "
+                f"{result.effective_minimum_creators} eligible relevant creator(s) can fit "
+                "under the current budget and max-share assumption."
+            )
+        relevance_filter_applied = bool(campaign_topics)
+        relevance_filter_note = (
+            ""
+            if relevance_filter_applied
+            else "No campaign topic matched the request; no relevance filter was applied "
+            "(all creators eligible)."
+        )
+        coverage_note = (
+            f"Pool size {pool_size}; relevant {relevant_candidates}; filtered out by relevance "
+            f"{filtered_out_by_relevance}; excluded by avoid rules {excluded_by_avoid}; "
+            f"eligible for solver {result.available_candidate_count}; selected "
+            f"{len(result.selected_ids)}; solve time {solve_time_ms:.1f} ms."
+        )
+        if relevance_filter_note:
+            coverage_note += " " + relevance_filter_note
+        if shortage_warnings:
+            coverage_note += " " + " ".join(shortage_warnings)
+
         version = 1 if previous_revision is None else previous_revision.version + 1
+        plan_time_ms = (perf_counter() - plan_started) * 1000.0
         return PlanRevision(
             revision_id=f"rev-{uuid4().hex[:8]}",
             version=version,
@@ -314,10 +410,13 @@ class CampaignService:
                 budget_inr=parsed.budget_inr,
                 platform=parsed.platform,
                 priorities=list(parsed.priorities),
+                campaign_topics=list(campaign_topics),
                 excluded_creators=list(parsed.excluded_creators),
                 included_creators=list(parsed.included_creators),
                 things_to_avoid=list(parsed.brief.things_to_avoid),
                 preferred_categories=list(parsed.preferred_categories),
+                max_budget_share_per_creator=parsed.max_budget_share_per_creator,
+                minimum_creators=parsed.minimum_creators,
             ),
             explanations=ExplanationsOut(
                 why_not=why_not,
@@ -330,6 +429,18 @@ class CampaignService:
             prediction_label=self.predictor.prediction_label,
             pricing_label=PRICING_LABEL,
             change_summary=change_summary,
+            pool_size=pool_size,
+            relevant_candidates=relevant_candidates,
+            filtered_out_by_relevance=filtered_out_by_relevance,
+            excluded_by_avoid=excluded_by_avoid,
+            eligible_candidates=result.available_candidate_count,
+            solve_time_ms=round(solve_time_ms, 2),
+            plan_time_ms=round(plan_time_ms, 2),
+            coverage_note=coverage_note,
+            shortage_warnings=shortage_warnings,
+            topic_coverage=topic_coverage,
+            relevance_filter_applied=relevance_filter_applied,
+            relevance_filter_note=relevance_filter_note,
         )
 
     def _revision_summaries(self, revisions: list[PlanRevision]) -> list[RevisionSummary]:
@@ -366,6 +477,78 @@ class CampaignService:
             approval_message=record.get("approval_message"),
             assistant_response=record.get("assistant_response"),
             follow_up_question=record.get("follow_up_question"),
+        )
+
+    def compact_campaign_for_api(self, campaign: CampaignOut) -> CampaignOut:
+        """Trim large creator lists while keeping full revisions in service memory."""
+        revision = campaign.current_revision.model_copy(deep=True)
+        selected_ids = {item.creator_id for item in revision.items if item.selected}
+        flagged_ids = {
+            item.creator_id
+            for item in revision.items
+            if item.auditor.review_required or item.conflict.active
+        }
+        top_alternatives = revision.explanations.why_not[:MAX_API_ALTERNATIVES]
+        alternative_ids = {entry.creator_id for entry in top_alternatives}
+        included_ids = selected_ids | flagged_ids | alternative_ids
+        revision.items = [item for item in revision.items if item.creator_id in included_ids]
+        revision.explanations.why_not = top_alternatives
+        compact_auditor = campaign.agents.campaign_auditor
+        compact_campaign = campaign.model_copy(
+            update={
+                "current_revision": revision,
+                "agents": campaign.agents.model_copy(
+                    update={
+                        "campaign_auditor": {
+                            **compact_auditor,
+                            "flagged_creators": compact_auditor.get("flagged_creators", [])[:50],
+                            "conflict_resolutions": compact_auditor.get("conflict_resolutions", [])[
+                                :50
+                            ],
+                        }
+                    }
+                ),
+            }
+        )
+        return compact_campaign
+
+    def search_creators(
+        self, campaign_id: str, query: str, limit: int = 30
+    ) -> CreatorSearchResponse:
+        """Search the non-selected remainder of the current revision on demand."""
+        record = self._campaigns.get(campaign_id)
+        if not record:
+            raise KeyError(campaign_id)
+        current = record["revisions"][-1]
+        alternatives = [item for item in current.items if not item.selected]
+        cleaned = " ".join(query.strip().split())
+        tokens = [token for token in cleaned.lower().split() if token]
+        matches: list[CreatorPlanItem] = []
+        if len(cleaned) >= 2:
+            for item in alternatives:
+                haystack = " ".join(
+                    [
+                        item.creator_id,
+                        item.primary_topic,
+                        item.category_name,
+                        *item.tags,
+                    ]
+                ).lower()
+                if all(token in haystack for token in tokens):
+                    matches.append(item)
+        matches.sort(
+            key=lambda item: (
+                item.creator_id.lower() != cleaned.lower(),
+                -item.predicted_views,
+            )
+        )
+        returned = matches[:limit]
+        return CreatorSearchResponse(
+            query=cleaned,
+            total_alternatives=len(alternatives),
+            total_matches=len(matches),
+            returned=len(returned),
+            items=returned,
         )
 
     def _follow_up_question(self, parsed: ParsedIntent) -> str | None:
@@ -609,10 +792,14 @@ class CampaignService:
                 "nothing to undo and the plan is unchanged.",
                 understanding_source=interpretation_source,
             )
+        allow_only = MessageInterpretation(
+            action="allow_categories",
+            avoid_remove=list(interpretation.avoid_remove),
+        )
         return self._change_plan(
             record,
             sentence,
-            interpretation,
+            allow_only,
             "ai" if interpretation_source == "ai" else "fallback",
         )
 
@@ -701,7 +888,7 @@ class CampaignService:
         response_source = "fallback"
         message = fallback
         if generated and assistant.numbers_are_grounded(generated, context):
-            if not avoided_ids or all(creator_id in generated for creator_id in avoided_ids):
+            if not avoided_ids or str(len(avoided_ids)) in generated:
                 message = generated
                 response_source = "ai"
         if re.search(r"\b(?:approve|approval|confirm|finali[sz]e|sign\s*off)\b", sentence, re.I):

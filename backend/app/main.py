@@ -9,7 +9,7 @@ from dotenv import load_dotenv
 # Load backend/.env before importing services that read environment variables.
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
-from fastapi import FastAPI, HTTPException  # noqa: E402
+from fastapi import FastAPI, HTTPException, Query  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 
 from app.core.config import AS_OF_DATE, PRICING_LABEL  # noqa: E402
@@ -18,6 +18,7 @@ from app.schemas.campaign import (  # noqa: E402
     CampaignCreateRequest,
     CampaignOut,
     CampaignRefineRequest,
+    CreatorSearchResponse,
 )
 from app.services import llm  # noqa: E402
 from app.services.campaign_service import CampaignService  # noqa: E402
@@ -58,10 +59,14 @@ def health() -> dict:
     }
 
 
+def _api_campaign(campaign: CampaignOut) -> CampaignOut:
+    return service.compact_campaign_for_api(campaign)
+
+
 @app.post("/api/campaigns", response_model=CampaignOut)
 def create_campaign(request: CampaignCreateRequest) -> CampaignOut:
     try:
-        return service.create_campaign(request.sentence)
+        return _api_campaign(service.create_campaign(request.sentence))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -69,7 +74,22 @@ def create_campaign(request: CampaignCreateRequest) -> CampaignOut:
 @app.get("/api/campaigns/{campaign_id}", response_model=CampaignOut)
 def get_campaign(campaign_id: str) -> CampaignOut:
     try:
-        return service.get_campaign(campaign_id)
+        return _api_campaign(service.get_campaign(campaign_id))
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Campaign not found") from exc
+
+
+@app.get(
+    "/api/campaigns/{campaign_id}/creators",
+    response_model=CreatorSearchResponse,
+)
+def search_campaign_creators(
+    campaign_id: str,
+    q: str = Query(min_length=2, max_length=100),
+    limit: int = Query(default=30, ge=1, le=50),
+) -> CreatorSearchResponse:
+    try:
+        return service.search_creators(campaign_id, q, limit)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="Campaign not found") from exc
 
@@ -77,7 +97,7 @@ def get_campaign(campaign_id: str) -> CampaignOut:
 @app.post("/api/campaigns/{campaign_id}/refine", response_model=CampaignOut)
 def refine_campaign(campaign_id: str, request: CampaignRefineRequest) -> CampaignOut:
     try:
-        return service.refine_campaign(campaign_id, request.sentence)
+        return _api_campaign(service.refine_campaign(campaign_id, request.sentence))
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="Campaign not found") from exc
     except ValueError as exc:

@@ -62,7 +62,7 @@ def test_invalid_constraints_return_400():
     client = TestClient(app)
     response = client.post(
         "/api/campaigns",
-        json={"sentence": "Plan a campaign with ₹5 lakh and exclude CP-999."},
+        json={"sentence": "Plan a campaign with ₹5 lakh and exclude CP-9999."},
     )
     assert response.status_code == 400
     assert "Unknown creator" in response.json()["detail"]
