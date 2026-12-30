@@ -1,0 +1,648 @@
+{
+  "as_of_date": "2024-12-10",
+  "source_note": "Aggregate features from Candidate B test-period videos (2024-11-30 to 2024-12-04). Names, titles and raw IDs removed; creator IDs are sequential pseudonyms assigned after deterministic shuffling. View-based history is an approximate day-7 proxy.",
+  "pricing_note": "All creator prices in the app are SIMULATED, not market quotes.",
+  "creators": [
+    {
+      "id": "CP-001",
+      "category_id": 24,
+      "category_name": "Entertainment",
+      "tags": [
+        "entertainment",
+        "lifestyle"
+      ],
+      "subscribers": 399000,
+      "median_duration_seconds": 212.0,
+      "median_title_chars": 74.5,
+      "median_title_words": 11.0,
+      "history_count": 4,
+      "history_avg_views_proxy": 5078.8,
+      "audit_metrics": {
+        "median_growth_ratio_d0_to_d6": 2.58,
+        "max_day_over_day_jump": 1.41,
+        "median_day_completeness_0_to_6": 0.857,
+        "test_window_videos": 2
+      }
+    },
+    {
+      "id": "CP-002",
+      "category_id": 24,
+      "category_name": "Entertainment",
+      "tags": [
+        "entertainment",
+        "lifestyle"
+      ],
+      "subscribers": 447000,
+      "median_duration_seconds": 7124.0,
+      "median_title_chars": 54.0,
+      "median_title_words": 8.0,
+      "history_count": 1,
+      "history_avg_views_proxy": 30987.0,
+      "audit_metrics": {
+        "median_growth_ratio_d0_to_d6": 30987.0,
+        "max_day_over_day_jump": 25372.0,
+        "median_day_completeness_0_to_6": 0.857,
+        "test_window_videos": 1
+      }
+    },
+    {
+      "id": "CP-003",
+      "category_id": 25,
+      "category_name": "News & Politics",
+      "tags": [
+        "news",
+        "politics",
+        "finance"
+      ],
+      "subscribers": 2000000,
+      "median_duration_seconds": 260.0,
+      "median_title_chars": 82.0,
+      "median_title_words": 18.0,
+      "history_count": 1,
+      "history_avg_views_proxy": 1235.0,
+      "audit_metrics": {
+        "median_growth_ratio_d0_to_d6": 1.18,
+        "max_day_over_day_jump": 1.09,
+        "median_day_completeness_0_to_6": 0.857,
+        "test_window_videos": 1
+      }
+    },
+    {
+      "id": "CP-004",
+      "category_id": 25,
+      "category_name": "News & Politics",
+      "tags": [
+        "news",
+        "politics",
+        "finance"
+      ],
+      "subscribers": 77500,
+      "median_duration_seconds": 1966.0,
+      "median_title_chars": 74.0,
+      "median_title_words": 14.0,
+      "history_count": 7,
+      "history_avg_views_proxy": 3993.9,
+      "audit_metrics": {
+        "median_growth_ratio_d0_to_d6": 1.32,
+        "max_day_over_day_jump": 1.23,
+        "median_day_completeness_0_to_6": 0.857,
+        "test_window_videos": 2
+      }
+    },
+    {
+      "id": "CP-005",
+      "category_id": 26,
+      "category_name": "Howto & Style",
+      "tags": [
+        "howto",
+        "style",
+        "finance",
+        "lifestyle"
+      ],
+      "subscribers": 40900,
+      "median_duration_seconds": 60.0,
+      "median_title_chars": 93.0,
+      "median_title_words": 15.0,
+      "history_count": 1,
+      "history_avg_views_proxy": 963.0,
+      "audit_metrics": {
+        "median_growth_ratio_d0_to_d6": 2.05,
+        "max_day_over_day_jump": 1.24,
+        "median_day_completeness_0_to_6": 0.857,
+        "test_window_videos": 1
+      }
+    },
+    {
+      "id": "CP-006",
+      "category_id": 20,
+      "category_name": "Gaming",
+      "tags": [
+        "gaming",
+        "games",
+        "entertainment"
+      ],
+      "subscribers": 1400000,
+      "median_duration_seconds": 1537.0,
+      "median_title_chars": 57.0,
+      "median_title_words": 9.0,
+      "history_count": 1,
+      "history_avg_views_proxy": 28995.0,
+      "audit_metrics": {
+        "median_growth_ratio_d0_to_d6": 1.49,
+        "max_day_over_day_jump": 1.21,
+        "median_day_completeness_0_to_6": 0.857,
+        "test_window_videos": 1
+      }
+    },
+    {
+      "id": "CP-007",
+      "category_id": 17,
+      "category_name": "Sports",
+      "tags": [
+        "sports",
+        "fitness",
+        "health"
+      ],
+      "subscribers": 128000,
+      "median_duration_seconds": 6697.0,
+      "median_title_chars": 42.0,
+      "median_title_words": 6.0,
+      "history_count": 4,
+      "history_avg_views_proxy": 12279.9,
+      "audit_metrics": {
+        "median_growth_ratio_d0_to_d6": 5019.01,
+        "max_day_over_day_jump": 16652.0,
+        "median_day_completeness_0_to_6": 0.857,
+        "test_window_videos": 4
+      }
+    },
+    {
+      "id": "CP-008",
+      "category_id": 24,
+      "category_name": "Entertainment",
+      "tags": [
+        "entertainment",
+        "lifestyle"
+      ],
+      "subscribers": 2710000,
+      "median_duration_seconds": 4208.0,
+      "median_title_chars": 55.0,
+      "median_title_words": 10.0,
+      "history_count": 1,
+      "history_avg_views_proxy": 131486.0,
+      "audit_metrics": {
+        "median_growth_ratio_d0_to_d6": 2.62,
+        "max_day_over_day_jump": 1.34,
+        "median_day_completeness_0_to_6": 0.857,
+        "test_window_videos": 1
+      }
+    },
+    {
+      "id": "CP-009",
+      "category_id": 2,
+      "category_name": "Autos & Vehicles",
+      "tags": [
+        "auto",
+        "vehicles",
+        "ev"
+      ],
+      "subscribers": 186000,
+      "median_duration_seconds": 984.0,
+      "median_title_chars": 74.0,
+      "median_title_words": 16.0,
+      "history_count": 1,
+      "history_avg_views_proxy": 3085.0,
+      "audit_metrics": {
+        "median_growth_ratio_d0_to_d6": 1.42,
+        "max_day_over_day_jump": 1.1,
+        "median_day_completeness_0_to_6": 0.857,
+        "test_window_videos": 1
+      }
+    },
+    {
+      "id": "CP-010",
+      "category_id": 27,
+      "category_name": "Education",
+      "tags": [
+        "education",
+        "howto",
+        "finance"
+      ],
+      "subscribers": 3040000,
+      "median_duration_seconds": 712.0,
+      "median_title_chars": 96.0,
+      "median_title_words": 17.0,
+      "history_count": 1,
+      "history_avg_views_proxy": 12449.0,
+      "audit_metrics": {
+        "median_growth_ratio_d0_to_d6": 1.32,
+        "max_day_over_day_jump": 1.08,
+        "median_day_completeness_0_to_6": 0.857,
+        "test_window_videos": 1
+      }
+    },
+    {
+      "id": "CP-011",
+      "category_id": 28,
+      "category_name": "Science & Technology",
+      "tags": [
+        "science",
+        "technology",
+        "ai",
+        "software"
+      ],
+      "subscribers": 457000,
+      "median_duration_seconds": 4253.5,
+      "median_title_chars": 73.5,
+      "median_title_words": 12.5,
+      "history_count": 0,
+      "history_avg_views_proxy": null,
+      "audit_metrics": {
+        "median_growth_ratio_d0_to_d6": 1767.91,
+        "max_day_over_day_jump": 3534.0,
+        "median_day_completeness_0_to_6": 0.857,
+        "test_window_videos": 2
+      }
+    },
+    {
+      "id": "CP-012",
+      "category_id": 2,
+      "category_name": "Autos & Vehicles",
+      "tags": [
+        "auto",
+        "vehicles",
+        "ev"
+      ],
+      "subscribers": 54100,
+      "median_duration_seconds": 10.0,
+      "median_title_chars": 55.0,
+      "median_title_words": 10.0,
+      "history_count": 1,
+      "history_avg_views_proxy": 1799.0,
+      "audit_metrics": {
+        "median_growth_ratio_d0_to_d6": 1.91,
+        "max_day_over_day_jump": 1.29,
+        "median_day_completeness_0_to_6": 0.857,
+        "test_window_videos": 1
+      }
+    },
+    {
+      "id": "CP-013",
+      "category_id": 25,
+      "category_name": "News & Politics",
+      "tags": [
+        "news",
+        "politics",
+        "finance"
+      ],
+      "subscribers": 315000,
+      "median_duration_seconds": 1263.5,
+      "median_title_chars": 52.0,
+      "median_title_words": 6.5,
+      "history_count": 2,
+      "history_avg_views_proxy": 3065.6,
+      "audit_metrics": {
+        "median_growth_ratio_d0_to_d6": 1.49,
+        "max_day_over_day_jump": 1.2,
+        "median_day_completeness_0_to_6": 0.857,
+        "test_window_videos": 2
+      }
+    },
+    {
+      "id": "CP-014",
+      "category_id": 26,
+      "category_name": "Howto & Style",
+      "tags": [
+        "howto",
+        "style",
+        "finance",
+        "lifestyle"
+      ],
+      "subscribers": 243000,
+      "median_duration_seconds": 42.0,
+      "median_title_chars": 92.5,
+      "median_title_words": 12.5,
+      "history_count": 4,
+      "history_avg_views_proxy": 2130.4,
+      "audit_metrics": {
+        "median_growth_ratio_d0_to_d6": 3.32,
+        "max_day_over_day_jump": 4.77,
+        "median_day_completeness_0_to_6": 0.857,
+        "test_window_videos": 4
+      }
+    },
+    {
+      "id": "CP-015",
+      "category_id": 2,
+      "category_name": "Autos & Vehicles",
+      "tags": [
+        "auto",
+        "vehicles",
+        "ev"
+      ],
+      "subscribers": 783000,
+      "median_duration_seconds": 869.0,
+      "median_title_chars": 100.0,
+      "median_title_words": 18.0,
+      "history_count": 1,
+      "history_avg_views_proxy": 68290.0,
+      "audit_metrics": {
+        "median_growth_ratio_d0_to_d6": 1.92,
+        "max_day_over_day_jump": 1.28,
+        "median_day_completeness_0_to_6": 0.857,
+        "test_window_videos": 1
+      }
+    },
+    {
+      "id": "CP-016",
+      "category_id": 20,
+      "category_name": "Gaming",
+      "tags": [
+        "gaming",
+        "games",
+        "entertainment"
+      ],
+      "subscribers": 42400,
+      "median_duration_seconds": 572.0,
+      "median_title_chars": 38.0,
+      "median_title_words": 6.0,
+      "history_count": 1,
+      "history_avg_views_proxy": 8804.0,
+      "audit_metrics": {
+        "median_growth_ratio_d0_to_d6": 2.15,
+        "max_day_over_day_jump": 1.43,
+        "median_day_completeness_0_to_6": 0.857,
+        "test_window_videos": 1
+      }
+    },
+    {
+      "id": "CP-017",
+      "category_id": 27,
+      "category_name": "Education",
+      "tags": [
+        "education",
+        "howto",
+        "finance"
+      ],
+      "subscribers": 329000,
+      "median_duration_seconds": 30.0,
+      "median_title_chars": 28.0,
+      "median_title_words": 5.0,
+      "history_count": 5,
+      "history_avg_views_proxy": 853.1,
+      "audit_metrics": {
+        "median_growth_ratio_d0_to_d6": 1.56,
+        "max_day_over_day_jump": 1.23,
+        "median_day_completeness_0_to_6": 0.857,
+        "test_window_videos": 5
+      }
+    },
+    {
+      "id": "CP-018",
+      "category_id": 17,
+      "category_name": "Sports",
+      "tags": [
+        "sports",
+        "fitness",
+        "health"
+      ],
+      "subscribers": 232000,
+      "median_duration_seconds": 523.5,
+      "median_title_chars": 48.0,
+      "median_title_words": 8.0,
+      "history_count": 0,
+      "history_avg_views_proxy": null,
+      "audit_metrics": {
+        "median_growth_ratio_d0_to_d6": 1.81,
+        "max_day_over_day_jump": 2.82,
+        "median_day_completeness_0_to_6": 0.857,
+        "test_window_videos": 6
+      }
+    },
+    {
+      "id": "CP-019",
+      "category_id": 17,
+      "category_name": "Sports",
+      "tags": [
+        "sports",
+        "fitness",
+        "health"
+      ],
+      "subscribers": 55500,
+      "median_duration_seconds": 587.0,
+      "median_title_chars": 45.0,
+      "median_title_words": 7.0,
+      "history_count": 2,
+      "history_avg_views_proxy": 242.4,
+      "audit_metrics": {
+        "median_growth_ratio_d0_to_d6": 1.13,
+        "max_day_over_day_jump": 1.12,
+        "median_day_completeness_0_to_6": 0.857,
+        "test_window_videos": 2
+      }
+    },
+    {
+      "id": "CP-020",
+      "category_id": 20,
+      "category_name": "Gaming",
+      "tags": [
+        "gaming",
+        "games",
+        "entertainment"
+      ],
+      "subscribers": 222000,
+      "median_duration_seconds": 2191.0,
+      "median_title_chars": 39.0,
+      "median_title_words": 8.0,
+      "history_count": 1,
+      "history_avg_views_proxy": 5236.0,
+      "audit_metrics": {
+        "median_growth_ratio_d0_to_d6": 1.59,
+        "max_day_over_day_jump": 1.18,
+        "median_day_completeness_0_to_6": 0.857,
+        "test_window_videos": 1
+      }
+    },
+    {
+      "id": "CP-021",
+      "category_id": 24,
+      "category_name": "Entertainment",
+      "tags": [
+        "entertainment",
+        "lifestyle"
+      ],
+      "subscribers": 55700,
+      "median_duration_seconds": 6254.0,
+      "median_title_chars": 53.0,
+      "median_title_words": 8.0,
+      "history_count": 0,
+      "history_avg_views_proxy": null,
+      "audit_metrics": {
+        "median_growth_ratio_d0_to_d6": 1.19,
+        "max_day_over_day_jump": 1.1,
+        "median_day_completeness_0_to_6": 0.857,
+        "test_window_videos": 1
+      }
+    },
+    {
+      "id": "CP-022",
+      "category_id": 17,
+      "category_name": "Sports",
+      "tags": [
+        "sports",
+        "fitness",
+        "health"
+      ],
+      "subscribers": 1810000,
+      "median_duration_seconds": 17.0,
+      "median_title_chars": 28.0,
+      "median_title_words": 5.0,
+      "history_count": 6,
+      "history_avg_views_proxy": 45065.9,
+      "audit_metrics": {
+        "median_growth_ratio_d0_to_d6": 45.44,
+        "max_day_over_day_jump": 9.08,
+        "median_day_completeness_0_to_6": 0.857,
+        "test_window_videos": 4
+      }
+    },
+    {
+      "id": "CP-023",
+      "category_id": 28,
+      "category_name": "Science & Technology",
+      "tags": [
+        "science",
+        "technology",
+        "ai",
+        "software"
+      ],
+      "subscribers": 161000,
+      "median_duration_seconds": 3401.0,
+      "median_title_chars": 53.0,
+      "median_title_words": 9.0,
+      "history_count": 5,
+      "history_avg_views_proxy": 4466.7,
+      "audit_metrics": {
+        "median_growth_ratio_d0_to_d6": 1.02,
+        "max_day_over_day_jump": 1.15,
+        "median_day_completeness_0_to_6": 0.857,
+        "test_window_videos": 3
+      }
+    },
+    {
+      "id": "CP-024",
+      "category_id": 27,
+      "category_name": "Education",
+      "tags": [
+        "education",
+        "howto",
+        "finance"
+      ],
+      "subscribers": 52200,
+      "median_duration_seconds": 3895.0,
+      "median_title_chars": 91.0,
+      "median_title_words": 15.0,
+      "history_count": 3,
+      "history_avg_views_proxy": 491.3,
+      "audit_metrics": {
+        "median_growth_ratio_d0_to_d6": 1.5,
+        "max_day_over_day_jump": 1.28,
+        "median_day_completeness_0_to_6": 0.857,
+        "test_window_videos": 1
+      }
+    },
+    {
+      "id": "CP-025",
+      "category_id": 28,
+      "category_name": "Science & Technology",
+      "tags": [
+        "science",
+        "technology",
+        "ai",
+        "software"
+      ],
+      "subscribers": 697000,
+      "median_duration_seconds": 1070.0,
+      "median_title_chars": 61.0,
+      "median_title_words": 11.0,
+      "history_count": 0,
+      "history_avg_views_proxy": null,
+      "audit_metrics": {
+        "median_growth_ratio_d0_to_d6": 2.29,
+        "max_day_over_day_jump": 1.72,
+        "median_day_completeness_0_to_6": 0.857,
+        "test_window_videos": 1
+      }
+    },
+    {
+      "id": "CP-026",
+      "category_id": 26,
+      "category_name": "Howto & Style",
+      "tags": [
+        "howto",
+        "style",
+        "finance",
+        "lifestyle"
+      ],
+      "subscribers": 1490000,
+      "median_duration_seconds": 8.5,
+      "median_title_chars": 61.5,
+      "median_title_words": 11.0,
+      "history_count": 2,
+      "history_avg_views_proxy": 1545.7,
+      "audit_metrics": {
+        "median_growth_ratio_d0_to_d6": 2.04,
+        "max_day_over_day_jump": 1.36,
+        "median_day_completeness_0_to_6": 0.857,
+        "test_window_videos": 2
+      }
+    },
+    {
+      "id": "CP-027",
+      "category_id": 20,
+      "category_name": "Gaming",
+      "tags": [
+        "gaming",
+        "games",
+        "entertainment"
+      ],
+      "subscribers": 378000,
+      "median_duration_seconds": 21921.5,
+      "median_title_chars": 63.0,
+      "median_title_words": 12.5,
+      "history_count": 3,
+      "history_avg_views_proxy": 13281.6,
+      "audit_metrics": {
+        "median_growth_ratio_d0_to_d6": 6591.19,
+        "max_day_over_day_jump": 731.0,
+        "median_day_completeness_0_to_6": 0.857,
+        "test_window_videos": 2
+      }
+    },
+    {
+      "id": "CP-028",
+      "category_id": 28,
+      "category_name": "Science & Technology",
+      "tags": [
+        "science",
+        "technology",
+        "ai",
+        "software"
+      ],
+      "subscribers": 47500,
+      "median_duration_seconds": 718.0,
+      "median_title_chars": 24.0,
+      "median_title_words": 4.0,
+      "history_count": 1,
+      "history_avg_views_proxy": 422.0,
+      "audit_metrics": {
+        "median_growth_ratio_d0_to_d6": 3.58,
+        "max_day_over_day_jump": 1.62,
+        "median_day_completeness_0_to_6": 0.857,
+        "test_window_videos": 1
+      }
+    },
+    {
+      "id": "CP-029",
+      "category_id": 27,
+      "category_name": "Education",
+      "tags": [
+        "education",
+        "howto",
+        "finance"
+      ],
+      "subscribers": 571000,
+      "median_duration_seconds": 7412.5,
+      "median_title_chars": 97.0,
+      "median_title_words": 16.5,
+      "history_count": 0,
+      "history_avg_views_proxy": null,
+      "audit_metrics": {
+        "median_growth_ratio_d0_to_d6": 9532.75,
+        "max_day_over_day_jump": 16993.0,
+        "median_day_completeness_0_to_6": 0.857,
+        "test_window_videos": 2
+      }
+    }
+  ]
+}
