@@ -29,7 +29,7 @@ function statusTone(status: CreatorPlanItem['selection_status']): Tone {
 function statusLabel(item: CreatorPlanItem): string {
   if (item.selection_status === 'selected') return 'Recommended'
   if (item.selection_status === 'excluded') return 'Excluded'
-  if (item.selection_status === 'blocked_by_conflict_cap') return 'Blocked by conflict cap'
+  if (item.selection_status === 'blocked_by_conflict_cap') return 'Held pending human review'
   if (item.selection_status === 'filtered_out_by_relevance') return 'Low brand fit'
   return 'Not selected'
 }
@@ -39,13 +39,16 @@ function CreatorRow({
   busy,
   onExclude,
   onInclude,
+  onOverrideConflict,
 }: {
   item: CreatorPlanItem
   busy: boolean
   onExclude: (id: string) => void
   onInclude: (id: string) => void
+  onOverrideConflict: (id: string) => void
 }) {
   const [expanded, setExpanded] = useState(false)
+  const [confirmingOverride, setConfirmingOverride] = useState(false)
   const blocked = item.selection_status === 'blocked_by_conflict_cap'
   const needsReview = item.auditor.review_required
 
@@ -69,9 +72,21 @@ function CreatorRow({
             <StatusTag tone="accent">{item.primary_topic}</StatusTag>
             <span>{item.category_name}</span>
           </div>
-          <div className="mt-1 text-xs text-slate-500">
-            {formatViews(item.subscribers)} subscribers · topic confidence{' '}
-            {Math.round((item.topic_confidence ?? 0) * 100)}%
+          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+            <span>
+              {formatViews(item.subscribers)} subscribers · topic confidence{' '}
+              {Math.round((item.topic_confidence ?? 0) * 100)}%
+            </span>
+            {item.rising_creator.flagged && (
+              <span title={item.rising_creator.note}>
+                <StatusTag tone="accent">
+                  {item.rising_creator.label} · {item.rising_creator.supporting_posts} posts
+                  {item.rising_creator.ratio_views_to_followers !== null
+                    ? ` · ${item.rising_creator.ratio_views_to_followers.toFixed(2)}x followers`
+                    : ''}
+                </StatusTag>
+              </span>
+            )}
           </div>
         </div>
 
@@ -160,10 +175,10 @@ function CreatorRow({
             <Button
               size="sm"
               variant="secondary"
-              disabled={busy || blocked}
+              disabled={busy}
               title={
                 blocked
-                  ? 'Blocked by the auditor conflict spend cap; verify before paying.'
+                  ? 'Held out by the ₹0 conflict hold. Include will explain the human-review requirement.'
                   : undefined
               }
               onClick={() => onInclude(item.creator_id)}
@@ -178,13 +193,66 @@ function CreatorRow({
         <div className="mx-4 mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-3 text-sm text-amber-950 sm:mx-5">
           <div className="flex items-start gap-2.5">
             <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
-            <div>
-              <div className="font-semibold">Conflict resolution: Verify before paying</div>
+            <div className="min-w-0">
+              <div className="font-semibold">Conflict hold: Verify before paying</div>
               <p className="mt-1 leading-5">{item.conflict.message}</p>
-              {item.conflict.spend_cap_inr !== null && (
-                <div className="mt-1.5 text-xs text-amber-800">
-                  Applied spend cap: {formatInr(item.conflict.spend_cap_inr)} (SIMULATED budget
-                  cap)
+              {item.conflict.evidence.length > 0 && (
+                <ul className="mt-2 list-disc space-y-0.5 pl-4 text-xs leading-5 text-amber-900">
+                  {item.conflict.evidence.map((evidence) => (
+                    <li key={evidence}>{evidence}</li>
+                  ))}
+                </ul>
+              )}
+              <div className="mt-1.5 text-xs text-amber-800">
+                {item.conflict.spend_cap_inr !== null &&
+                  (item.conflict.spend_cap_enforced
+                    ? `Enforced spend cap: ${formatInr(item.conflict.effective_spend_cap_inr ?? item.conflict.spend_cap_inr)} (held out of the plan until the manager confirms a human review). `
+                    : `Original hold cap: ${formatInr(item.conflict.spend_cap_inr)} (not enforced after override; creator is eligible). `)}
+                {item.conflict.override_applied && item.conflict.override_note
+                  ? item.conflict.override_note
+                  : ''}
+              </div>
+              {!item.conflict.override_applied && item.conflict.spend_cap_inr !== null && (
+                <div className="mt-3">
+                  {!confirmingOverride ? (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={busy}
+                      onClick={() => setConfirmingOverride(true)}
+                    >
+                      Override ₹0 hold after review...
+                    </Button>
+                  ) : (
+                    <div className="rounded-md border border-amber-300 bg-white/70 p-3 text-xs leading-5 text-amber-950">
+                      <p>
+                        Confirm that a human reviewed the conflicting evidence above. Overriding
+                        creates a new revision, lifts the ₹0 hold so the creator is eligible, and
+                        keeps the original evidence and Verify before paying note on record.
+                      </p>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          disabled={busy}
+                          onClick={() => {
+                            setConfirmingOverride(false)
+                            onOverrideConflict(item.creator_id)
+                          }}
+                        >
+                          Confirm override after review
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={busy}
+                          onClick={() => setConfirmingOverride(false)}
+                        >
+                          Cancel
+                        </Button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -259,14 +327,71 @@ function CreatorRow({
                 <div className="cp-eyebrow text-slate-500">Trend context</div>
               </div>
               <p className="mt-2 leading-5 text-slate-700">
-                {item.trend.matched
-                  ? `${item.trend.topic_label}: ${item.trend.direction} (${item.trend.growth_pct_14d >= 0 ? '+' : ''}${item.trend.growth_pct_14d}% 14-day forecast)`
-                  : 'No direct topic match; trend context only.'}
+                {item.trend.direction === 'not_enough_data'
+                  ? `${item.trend.topic_label}: not enough data (weight 1.0, no trend effect)`
+                  : item.trend.matched
+                    ? `${item.trend.topic_label}: ${item.trend.direction} (${item.trend.growth_pct_14d >= 0 ? '+' : ''}${item.trend.growth_pct_14d}% 14-day forecast)`
+                    : 'No direct topic match; trend context only.'}
               </p>
               <p className="mt-1 text-xs leading-5 text-slate-500">
                 {item.trend.note} {item.trend.forecast_note}
               </p>
+              {item.trend.matched && (
+                <p className="mt-1.5 text-xs leading-5 text-slate-600">
+                  Priority-weight planning multiplier{' '}
+                  <span className="font-semibold tabular-nums text-slate-900">
+                    {item.trend_priority_multiplier.toFixed(2)}
+                  </span>{' '}
+                  (bounded ±10% planning assumption, not a views prediction; displayed predicted
+                  views are unchanged).
+                </p>
+              )}
+              {item.trend.go_live_warning && (
+                <p className="mt-1.5 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-2 text-xs leading-5 text-amber-900">
+                  {item.trend.go_live_warning}
+                </p>
+              )}
             </div>
+
+            <div className="mt-4 border-t border-slate-100 pt-3.5">
+              <div className="cp-eyebrow text-slate-500">Rising-creator heuristic</div>
+              <p className="mt-1.5 leading-5 text-slate-700">{item.rising_creator.note}</p>
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-slate-200/80 bg-white p-4 md:col-span-2">
+            <div className="flex items-center gap-2">
+              <AgentMark agent="intel" size="sm" />
+              <div className="cp-eyebrow text-slate-500">Recommendation explanation</div>
+            </div>
+            <dl className="mt-3 grid gap-3 text-sm md:grid-cols-2">
+              <div>
+                <dt className="cp-eyebrow text-slate-500">Why</dt>
+                <dd className="mt-1 leading-5 text-slate-700">{item.recommendation.why}</dd>
+              </div>
+              <div>
+                <dt className="cp-eyebrow text-slate-500">Predicted 80% range</dt>
+                <dd className="mt-1 leading-5 text-slate-700">
+                  {item.recommendation.predicted_range_text}
+                </dd>
+              </div>
+              <div>
+                <dt className="cp-eyebrow text-slate-500">Earlier posts we have</dt>
+                <dd className="mt-1 leading-5 text-slate-700">
+                  {item.recommendation.earlier_posts_note}
+                </dd>
+              </div>
+              <div>
+                <dt className="cp-eyebrow text-slate-500">Main risk</dt>
+                <dd className="mt-1 leading-5 text-slate-700">{item.recommendation.main_risk}</dd>
+              </div>
+              <div className="md:col-span-2">
+                <dt className="cp-eyebrow text-slate-500">What would prove it wrong</dt>
+                <dd className="mt-1 leading-5 text-slate-700">
+                  {item.recommendation.what_would_prove_it_wrong}
+                </dd>
+              </div>
+            </dl>
           </div>
         </div>
       )}
@@ -392,11 +517,13 @@ export function CreatorsTab({
   campaign,
   onExclude,
   onInclude,
+  onOverrideConflict,
   busy,
 }: {
   campaign: CampaignOut
   onExclude: (id: string) => void
   onInclude: (id: string) => void
+  onOverrideConflict: (id: string) => void
   busy: boolean
 }) {
   const revision = campaign.current_revision
@@ -605,6 +732,7 @@ export function CreatorsTab({
               busy={busy}
               onExclude={onExclude}
               onInclude={onInclude}
+              onOverrideConflict={onOverrideConflict}
             />
           ))
         )}
