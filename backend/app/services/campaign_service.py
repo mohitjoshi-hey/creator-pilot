@@ -13,6 +13,7 @@ from app.core.config import (
     AS_OF_DATE,
     AS_OF_DATE_NOTE,
     PRICING_LABEL,
+    TOTAL_RANGE_NOTE,
 )
 from app.schemas.campaign import (
     AgentEffectOut,
@@ -826,6 +827,7 @@ class CampaignService:
             predicted_total_views=round(predicted_total, 1),
             lower_total_views=round(lower_total, 1),
             upper_total_views=round(upper_total, 1),
+            total_range_note=TOTAL_RANGE_NOTE,
             selected_creator_ids=result.selected_ids,
             items=items,
             constraints=PlanConstraints(
@@ -887,6 +889,9 @@ class CampaignService:
                 allocated_inr=rev.allocated_inr,
                 selected_creator_ids=rev.selected_creator_ids,
                 predicted_total_views=rev.predicted_total_views,
+                lower_total_views=rev.lower_total_views,
+                upper_total_views=rev.upper_total_views,
+                total_range_note=rev.total_range_note,
                 approved=rev.approved,
                 change_summary=rev.change_summary,
             )

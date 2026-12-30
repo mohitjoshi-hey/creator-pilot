@@ -336,11 +336,11 @@ export function OverviewTab({
             </StatusTag>
           </div>
           <p className="mt-1 text-xs leading-5 text-slate-500">
-            80% summed range{' '}
+            Plain sum of per-creator 80% bounds{' '}
             <span className="tabular-nums text-slate-600">
               {formatViews(revision.lower_total_views)} – {formatViews(revision.upper_total_views)}
             </span>{' '}
-            (approximate day-7 proxy, not realised views)
+            — not a joint 80% plan interval (approximate day-7 proxy, not realised views)
           </p>
 
           <dl className="mt-5 grid grid-cols-2 gap-4 border-t border-slate-100 pt-4">

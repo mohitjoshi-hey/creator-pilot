@@ -91,6 +91,7 @@ def _revision_summary(revision: PlanRevision) -> dict[str, Any]:
         "predicted_total_views": revision.predicted_total_views,
         "lower_total_views": revision.lower_total_views,
         "upper_total_views": revision.upper_total_views,
+        "total_range_note": revision.total_range_note,
         "selected_creator_ids": revision.selected_creator_ids,
         "pricing_label": revision.pricing_label,
         "prediction_label": revision.prediction_label,
@@ -334,7 +335,8 @@ def build_question_answer(
         f"₹{revision.allocated_inr:,.0f} {revision.pricing_label} allocation against a "
         f"₹{revision.budget_inr:,.0f} budget. Predicted reach is "
         f"{revision.predicted_total_views:,.0f} views "
-        f"(80% interval {revision.lower_total_views:,.0f}–{revision.upper_total_views:,.0f}; "
+        f"(plain sum of per-creator 80% bounds {revision.lower_total_views:,.0f}–"
+        f"{revision.upper_total_views:,.0f}, not a joint 80% plan interval; "
         f"{target_label})."
     )
     if top is not None:
@@ -429,7 +431,8 @@ def build_change_context(
         f"with ₹{current.allocated_inr:,.0f} {current.pricing_label} allocation against a "
         f"₹{current.budget_inr:,.0f} budget, predicting {current.predicted_total_views:,.0f} "
         f"views on an {context['revision']['target_label'] or 'APPROXIMATE DAY-7 PROXY'} "
-        f"(80% interval {current.lower_total_views:,.0f}–{current.upper_total_views:,.0f})."
+        f"(plain sum of per-creator 80% bounds {current.lower_total_views:,.0f}–"
+        f"{current.upper_total_views:,.0f}; not a joint 80% plan interval)."
     )
     return context, " ".join(parts)
 
@@ -464,8 +467,9 @@ def build_hypothetical_context(
         f"Hypothetical only: with a budget of ₹{budget_inr:,.0f}, the optimiser would select "
         f"{len(hypothetical.selected_creator_ids)} creators with a "
         f"₹{hypothetical.allocated_inr:,.0f} {hypothetical.pricing_label} allocation and predict "
-        f"{hypothetical.predicted_total_views:,.0f} views (80% interval "
-        f"{hypothetical.lower_total_views:,.0f}–{hypothetical.upper_total_views:,.0f}; "
+        f"{hypothetical.predicted_total_views:,.0f} views (plain sum of per-creator 80% "
+        f"bounds {hypothetical.lower_total_views:,.0f}–"
+        f"{hypothetical.upper_total_views:,.0f}, not a joint 80% plan interval; "
         "approximate day-7 proxy). "
     )
     if given_up.dropped_count:
@@ -510,8 +514,9 @@ def build_approval_context(
             f"{len(revision.selected_creator_ids)} selected creators, "
             f"₹{revision.allocated_inr:,.0f} {revision.pricing_label} allocation against a "
             f"₹{revision.budget_inr:,.0f} budget, and {revision.predicted_total_views:,.0f} "
-            f"predicted views (80% interval {revision.lower_total_views:,.0f}–"
-            f"{revision.upper_total_views:,.0f}; approximate day-7 proxy). Only the Approve plan "
+            f"predicted views (plain sum of per-creator 80% bounds "
+            f"{revision.lower_total_views:,.0f}–{revision.upper_total_views:,.0f}, not a joint "
+            f"80% plan interval; approximate day-7 proxy). Only the Approve plan "
             "button can approve this plan; chat messages cannot approve it. Click the Approve "
             "plan button to confirm this revision."
         )

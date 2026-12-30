@@ -24,7 +24,7 @@ def compare_with_history(creator: dict[str, Any], prediction: PredictionOut) -> 
         diff_pct = (prediction.predicted_views / max(float(history_avg), 1.0) - 1.0) * 100.0
         direction = "above" if diff_pct >= 0 else "below"
         comparison = (
-            f"Model prediction is {abs(diff_pct):.1f}% {direction} the creator's recent "
+            f"Model prediction is {abs(diff_pct):.1f}% {direction} the creator's "
             f"historical approximate day-7 proxy average ({history_avg:,.0f} views over "
             f"{history_count} earlier videos)."
         )
