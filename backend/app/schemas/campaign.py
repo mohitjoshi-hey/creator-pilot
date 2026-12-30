@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -18,6 +18,8 @@ class CampaignBrief(BaseModel):
     things_to_avoid: list[str] = Field(default_factory=list, max_length=12)
     include_creators: list[str] = Field(default_factory=list, max_length=20)
     exclude_creators: list[str] = Field(default_factory=list, max_length=20)
+    go_live_date: date | None = None
+    go_live_date_issue: str | None = None
     assumptions: list[str] = Field(default_factory=list, max_length=12)
 
 
@@ -34,6 +36,7 @@ class ParsedIntent(BaseModel):
     max_budget_share_per_creator: float = Field(default=0.25, ge=0.01, le=1.0)
     minimum_creators: int = Field(default=3, ge=1, le=100)
     brief: CampaignBrief = Field(default_factory=CampaignBrief)
+    conflict_overrides: list[str] = Field(default_factory=list, max_length=20)
     brief_source: Literal["ai", "fallback"] = "fallback"
     parse_method: str = "deterministic_fallback"
     warnings: list[str] = []
@@ -142,19 +145,114 @@ class TrendOut(BaseModel):
     topic_label: str
     matched: bool
     growth_pct_14d: float
-    direction: Literal["rising", "stable", "declining"]
+    direction: Literal["rising", "stable", "declining", "not_enough_data"]
+    data_sufficient: bool = True
+    median_daily_views: float | None = None
     attention_proxy_only: bool = True
     note: str = ""
     forecast_note: str = ""
+    priority_weight_multiplier: float = 1.0
+    go_live_warning: str | None = None
 
 
 class ConflictOut(BaseModel):
     active: bool = False
     topic_label: str | None = None
     message: str | None = None
+    rule: str = ""
     spend_cap_inr: float | None = None
+    effective_spend_cap_inr: float | None = None
+    spend_cap_enforced: bool = False
     verify_before_paying: bool = False
+    override_applied: bool = False
+    override_note: str | None = None
     evidence: list[str] = []
+
+
+class RisingCreatorOut(BaseModel):
+    flagged: bool = False
+    label: str = "Not marked"
+    ratio_views_to_followers: float | None = None
+    supporting_posts: int = 0
+    min_posts: int = 3
+    threshold_ratio: float = 0.05
+    note: str = ""
+
+
+class RecommendationOut(BaseModel):
+    why: str
+    predicted_range_low_views: float
+    predicted_range_high_views: float
+    predicted_range_text: str
+    earlier_posts: int
+    earlier_posts_note: str
+    main_risk: str
+    what_would_prove_it_wrong: str
+
+
+class AgentEffectOut(BaseModel):
+    agent: Literal["trend_scout", "influencer_intel", "campaign_auditor"]
+    label: str
+    without_agent_assumption: str
+    summary: str
+    creators_added_without_agent: list[str] = []
+    creators_dropped_without_agent: list[str] = []
+    added_count: int = 0
+    dropped_count: int = 0
+    spend_shifted_inr: float = 0.0
+    allocation_changes: list[dict[str, float | str]] = []
+    feasible: bool = True
+    note: str = ""
+
+
+class BacktestOut(BaseModel):
+    window_count: int
+    horizon_days: int
+    min_train_days: int
+    step_days: int
+    first_cutoff: str
+    last_cutoff: str
+    model_mae_log1p: float
+    naive_mae_log1p: float
+    model_rmse_log1p: float
+    naive_rmse_log1p: float
+    model_mae_views: float
+    naive_mae_views: float
+    model_wins: int
+    naive_wins: int
+    baseline: str
+    note: str
+
+
+class TimingAssessmentOut(BaseModel):
+    topic_key: str
+    topic_label: str
+    overall_direction: Literal["rising", "stable", "declining", "not_enough_data"]
+    timing_status: Literal[
+        "rising_into_go_live",
+        "declining_before_go_live",
+        "fading_before_go_live",
+        "stable_into_go_live",
+        "beyond_horizon",
+        "before_as_of",
+        "insufficient_forecast_data",
+        "not_enough_data",
+        "not_applicable",
+    ]
+    warning: str | None = None
+    evidence: list[str] = []
+    forecast_available: bool = True
+
+
+class GoLiveOut(BaseModel):
+    date: str
+    source: Literal["manager", "assumed"]
+    assumption_note: str
+    forecast_window_start: str
+    forecast_window_end: str
+    forecast_horizon_days: int = 14
+    warnings: list[str] = []
+    timing_assessments: list[TimingAssessmentOut] = []
 
 
 class CreatorPlanItem(BaseModel):
@@ -179,6 +277,9 @@ class CreatorPlanItem(BaseModel):
     conflict: ConflictOut
     value_per_rupee: float
     priority_weight: float
+    trend_priority_multiplier: float = 1.0
+    rising_creator: RisingCreatorOut = Field(default_factory=RisingCreatorOut)
+    recommendation: RecommendationOut
     selection_status: Literal[
         "selected",
         "not_selected",
@@ -273,6 +374,9 @@ class PlanRevision(BaseModel):
     topic_coverage: dict[str, int] = {}
     relevance_filter_applied: bool = True
     relevance_filter_note: str = ""
+    disagreement_rule: str = ""
+    go_live: GoLiveOut
+    agent_effects: list[AgentEffectOut] = []
 
 
 class RevisionSummary(BaseModel):
@@ -323,6 +427,10 @@ class CampaignApproveResponse(BaseModel):
     approved_revision_id: str
     message: str
     revisions: list[RevisionSummary]
+
+
+class ConflictOverrideRequest(BaseModel):
+    confirm: bool = False
 
 
 class CreatorSearchResponse(BaseModel):

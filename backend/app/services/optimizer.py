@@ -69,8 +69,9 @@ def solve_campaign(
     mandatory_blocked = sorted(set(mandatory_ids).intersection(blocked_ids))
     if mandatory_blocked:
         raise ValueError(
-            "Mandatory creator blocked by auditor conflict spend cap: "
-            f"{', '.join(mandatory_blocked)}. Verify before paying or remove mandatory inclusion."
+            "Mandatory creator held by the ₹0 auditor conflict hold pending human review: "
+            f"{', '.join(mandatory_blocked)}. Confirm a human review override first or remove "
+            "mandatory inclusion."
         )
 
     max_share_cap = budget_inr * max_budget_share_per_creator

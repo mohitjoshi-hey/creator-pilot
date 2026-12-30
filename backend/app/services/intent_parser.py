@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import re
+from datetime import date, timedelta
 from functools import cache
 from typing import Literal
 
-from app.core.config import DEMO_BUDGET_INR
+from app.core.config import AS_OF_DATE, DEMO_BUDGET_INR
 from app.schemas.campaign import CampaignBrief, MessageInterpretation, ParsedIntent
 from app.services import llm
 from app.services.catalog import list_creators
@@ -454,6 +455,189 @@ _MIN_CREATORS_PATTERNS = (
         re.I,
     ),
 )
+
+
+_GO_LIVE_CUE_RE = re.compile(
+    r"\b(?:go[-\s]?live|launch(?:ing)?|start(?:ing)?(?:\s+the\s+campaign)?|"
+    r"air(?:ing)?|publish(?:ing)?|campaign\s+starts?|goes\s+live)\b",
+    re.I,
+)
+_MONTH_PATTERN = (
+    r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|"
+    r"jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|"
+    r"dec(?:ember)?)"
+)
+_ISO_DATE_RE = re.compile(r"\b(20\d{2})-(\d{1,2})-(\d{1,2})\b")
+_NUMERIC_DMY_DATE_RE = re.compile(r"\b(\d{1,2})/(\d{1,2})/(20\d{2})\b")
+_DAY_MONTH_YEAR_RE = re.compile(
+    rf"\b(\d{{1,2}})(?:st|nd|rd|th)?(?:\s+of)?\s+({_MONTH_PATTERN})\s*,?\s+(20\d{{2}})\b",
+    re.I,
+)
+_MONTH_DAY_YEAR_RE = re.compile(
+    rf"\b({_MONTH_PATTERN})\s+(\d{{1,2}})(?:st|nd|rd|th)?,?\s+(20\d{{2}})\b",
+    re.I,
+)
+_DAY_MONTH_NO_YEAR_RE = re.compile(
+    rf"\b(\d{{1,2}})(?:st|nd|rd|th)?(?:\s+of)?\s+({_MONTH_PATTERN})\b",
+    re.I,
+)
+_MONTH_DAY_NO_YEAR_RE = re.compile(
+    rf"\b({_MONTH_PATTERN})\s+(\d{{1,2}})(?:st|nd|rd|th)?\b",
+    re.I,
+)
+_RELATIVE_DATE_RE = re.compile(r"\b(?:in|after|within)\s+(\d{1,3})\s+(days?|weeks?)\b", re.I)
+_DATE_LIKE_RE = re.compile(
+    rf"(?:\d{{1,4}}\s*[/\-.]\s*\d{{1,2}}(?:\s*[/\-.]\s*\d{{1,4}})?"
+    rf"|\b\d{{1,2}}(?:st|nd|rd|th)\b"
+    rf"|\b20\d{{2}}\b"
+    rf"|\b{_MONTH_PATTERN}\b"
+    r"|\b(?:today|tomorrow|tonight|next\s+\w+|this\s+\w+|in\s+\d+\s+\w+)\b)",
+    re.I,
+)
+_NEGATED_GO_LIVE_PREFIX_RE = re.compile(
+    r"(?:\b(?:don'?t|do\s+not|does\s+not|never|won'?t|will\s+not|should\s+not|"
+    r"shouldn'?t|not)\s+(?:\w+\s+){0,3})$",
+    re.I,
+)
+_MONTHS = {
+    "jan": 1,
+    "feb": 2,
+    "mar": 3,
+    "apr": 4,
+    "may": 5,
+    "jun": 6,
+    "jul": 7,
+    "aug": 8,
+    "sep": 9,
+    "oct": 10,
+    "nov": 11,
+    "dec": 12,
+}
+
+
+def _safe_date(year: int, month: int, day: int) -> date | None:
+    try:
+        parsed = date(year, month, day)
+    except ValueError:
+        return None
+    if not 2000 <= parsed.year <= 2100:
+        return None
+    return parsed
+
+
+def _first_date_after(month: int, day: int, reference: date) -> date | None:
+    for offset in range(0, 8):
+        candidate = _safe_date(reference.year + offset, month, day)
+        if candidate is not None and candidate > reference:
+            return candidate
+    return None
+
+
+def _extract_date_from_region(region: str, reference: date) -> tuple[date | None, str | None]:
+    """Return (parsed date, unreadable-date issue) for one go-live clause region."""
+    match = _ISO_DATE_RE.search(region)
+    if match:
+        parsed = _safe_date(int(match.group(1)), int(match.group(2)), int(match.group(3)))
+        if parsed is not None:
+            return parsed, None
+        return None, _date_issue(match.group(0))
+
+    match = _NUMERIC_DMY_DATE_RE.search(region)
+    if match:
+        parsed = _safe_date(int(match.group(3)), int(match.group(2)), int(match.group(1)))
+        if parsed is not None:
+            return parsed, None
+        return None, _date_issue(match.group(0))
+
+    match = _DAY_MONTH_YEAR_RE.search(region)
+    if match:
+        month = _MONTHS[match.group(2).lower()[:3]]
+        parsed = _safe_date(int(match.group(3)), month, int(match.group(1)))
+        if parsed is not None:
+            return parsed, None
+        return None, _date_issue(match.group(0))
+
+    match = _MONTH_DAY_YEAR_RE.search(region)
+    if match:
+        month = _MONTHS[match.group(1).lower()[:3]]
+        parsed = _safe_date(int(match.group(3)), month, int(match.group(2)))
+        if parsed is not None:
+            return parsed, None
+        return None, _date_issue(match.group(0))
+
+    match = _DAY_MONTH_NO_YEAR_RE.search(region)
+    if match:
+        month = _MONTHS[match.group(2).lower()[:3]]
+        parsed = _first_date_after(month, int(match.group(1)), reference)
+        if parsed is not None:
+            return parsed, None
+        return None, _date_issue(match.group(0))
+
+    match = _MONTH_DAY_NO_YEAR_RE.search(region)
+    if match:
+        month = _MONTHS[match.group(1).lower()[:3]]
+        parsed = _first_date_after(month, int(match.group(2)), reference)
+        if parsed is not None:
+            return parsed, None
+        return None, _date_issue(match.group(0))
+
+    if re.search(r"\bnext\s+week\b", region, re.I):
+        return reference + timedelta(days=7), None
+    match = _RELATIVE_DATE_RE.search(region)
+    if match:
+        amount = int(match.group(1))
+        unit = match.group(2).lower()
+        return reference + timedelta(days=amount * (7 if unit.startswith("week") else 1)), None
+
+    date_like = _DATE_LIKE_RE.search(region)
+    if date_like:
+        return None, _date_issue(date_like.group(0))
+    return None, None
+
+
+def _date_issue(snippet: str) -> str:
+    cleaned = " ".join(str(snippet).strip().split())
+    if len(cleaned) > 60:
+        cleaned = cleaned[:60].rstrip()
+    return (
+        f"Stated go-live date '{cleaned}' could not be read; use a clear date such as "
+        "15 January, 5th Jan 2025, 15/01/2025 or 2025-01-15."
+    )
+
+
+def extract_go_live_date_details(
+    sentence: str, *, reference_date: date | None = None
+) -> tuple[date | None, str | None]:
+    """Extract a manager-stated go-live date and report an unreadable stated date.
+
+    A date without a year resolves to the first such date strictly after the as-of date.
+    Negated clauses such as "Don't go live on 15 January" are ignored.
+    """
+    reference = reference_date or date.fromisoformat(AS_OF_DATE)
+    first_issue: str | None = None
+    for chunk in re.split(r"[.!?;]+", sentence):
+        cues = list(_GO_LIVE_CUE_RE.finditer(chunk))
+        if not cues:
+            continue
+        for index, cue in enumerate(cues):
+            prefix = chunk[: cue.start()]
+            clause_prefix = re.split(r"[,]", prefix)[-1]
+            if _NEGATED_GO_LIVE_PREFIX_RE.search(clause_prefix):
+                continue
+            region_end = cues[index + 1].start() if index + 1 < len(cues) else len(chunk)
+            region = chunk[cue.end() : region_end]
+            parsed, issue = _extract_date_from_region(region, reference)
+            if parsed is not None:
+                return parsed, None
+            if issue and first_issue is None:
+                first_issue = issue
+    return None, first_issue
+
+
+def extract_go_live_date(sentence: str, *, reference_date: date | None = None) -> date | None:
+    """Extract a manager-stated go-live date when the sentence mentions going live/launching."""
+    parsed, _ = extract_go_live_date_details(sentence, reference_date=reference_date)
+    return parsed
 
 
 def extract_assumption_updates(sentence: str) -> tuple[float | None, int | None]:
@@ -948,6 +1132,13 @@ def _finalize_interpretation(
         updated.budget_delta_inr = float(relative_delta)
         updated.budget_inr = None
 
+    go_live_date, go_live_issue = extract_go_live_date_details(sentence)
+    if (go_live_date is not None or go_live_issue is not None) and updated.action in {
+        "ask_question",
+        "no_change",
+    }:
+        updated.action = "update_brief"
+
     if _QUESTION_OPEN_RE.match(sentence) and updated.action in _CHANGE_ACTIONS:
         updated = MessageInterpretation(action="ask_question", notes=list(updated.notes))
     return updated
@@ -972,6 +1163,8 @@ def deterministic_interpret_message(sentence: str) -> MessageInterpretation:
 
     assumption_share, assumption_minimum = extract_assumption_updates(cleaned)
     assumption_change = assumption_share is not None or assumption_minimum is not None
+    go_live_date, go_live_issue = extract_go_live_date_details(cleaned)
+    go_live_change = go_live_date is not None or go_live_issue is not None
     negated_terms = extract_negated_remove_terms(cleaned)
     avoid_terms, avoided_keys = extract_avoid_terms(cleaned)
     allow_terms = extract_allow_terms(cleaned)
@@ -1016,6 +1209,7 @@ def deterministic_interpret_message(sentence: str) -> MessageInterpretation:
             bool(included_ids),
             bool(add_categories),
             assumption_change,
+            go_live_change,
         ]
     )
 
@@ -1031,6 +1225,8 @@ def deterministic_interpret_message(sentence: str) -> MessageInterpretation:
     elif budget_change:
         result.action = "change_budget"
     elif assumption_change:
+        result.action = "update_brief"
+    elif go_live_change:
         result.action = "update_brief"
     elif ask_budget:
         result.action = "ask_for_budget"
@@ -1150,6 +1346,9 @@ def _fallback_brief(
             f"Requested goal metric '{goal_metric}' is captured for context; the optimiser "
             "ranks creators by predicted approximate day-7 views."
         )
+    go_live_date, go_live_issue = extract_go_live_date_details(sentence)
+    if go_live_issue:
+        assumptions.append(go_live_issue)
     brief = CampaignBrief(
         product=product,
         audience=audience,
@@ -1160,6 +1359,8 @@ def _fallback_brief(
         things_to_avoid=avoid_terms,
         include_creators=list(included),
         exclude_creators=list(excluded),
+        go_live_date=go_live_date,
+        go_live_date_issue=go_live_issue,
         assumptions=_dedupe_limited(assumptions),
     )
     return brief, _unique(avoid_terms), avoided_keys
@@ -1332,6 +1533,8 @@ def parse_initial_sentence(sentence: str) -> ParsedIntent:
     brief.creator_categories = _unique(
         [*brief.creator_categories, *_categories_for_tags(brief.topics)]
     )
+    if brief.go_live_date_issue and brief.go_live_date_issue not in warnings:
+        warnings.append(brief.go_live_date_issue)
 
     return ParsedIntent(
         original_sentence=cleaned,
@@ -1486,6 +1689,15 @@ def apply_refinement(
     brief_before, _ = _ensure_catalog_values(existing.brief.model_copy(deep=True))
     brief_before_preferred = list(existing.preferred_categories)
     notes: list[str] = list(interpretation.notes)
+    stated_go_live, stated_go_live_issue = extract_go_live_date_details(cleaned)
+    if stated_go_live is not None:
+        updated.brief.go_live_date_issue = None
+        if updated.brief.go_live_date != stated_go_live:
+            updated.brief.go_live_date = stated_go_live
+            changes.append(f"Go-live date set to {stated_go_live.isoformat()}.")
+    elif stated_go_live_issue:
+        updated.brief.go_live_date_issue = stated_go_live_issue
+        changes.append(stated_go_live_issue)
 
     if interpretation.budget_delta_inr is not None:
         delta = float(interpretation.budget_delta_inr)
@@ -1729,6 +1941,7 @@ def apply_refinement(
         or updated.max_budget_share_per_creator != existing.max_budget_share_per_creator
         or updated.minimum_creators != existing.minimum_creators
         or updated.campaign_topics != existing.campaign_topics
+        or stated_go_live_issue is not None
         or updated.brief.model_dump(exclude={"assumptions"})
         != brief_before.model_dump(exclude={"assumptions"})
     )

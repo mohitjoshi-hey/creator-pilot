@@ -3,10 +3,16 @@
 from __future__ import annotations
 
 from app.schemas.campaign import (
+    AuditorOut,
+    ConflictOut,
     CreatorPlanItem,
     GivenUpOut,
+    HistoryComparison,
     OpportunityCostItem,
     PlanRevision,
+    PredictionOut,
+    RecommendationOut,
+    TrendOut,
     WhyNotItem,
 )
 
@@ -39,7 +45,13 @@ def build_why_not(
         elif item.selection_status == "blocked_by_conflict_cap":
             reason = (
                 item.conflict.message
-                or "Blocked by the auditor conflict spend cap; verify before paying."
+                or "Held out of the plan with a ₹0 conflict spend cap pending human review; "
+                "verify before paying."
+            )
+        elif item.conflict.override_applied:
+            reason = item.status_reason or (
+                "Manager override applied so the ₹0 conflict hold is lifted and the creator is "
+                "eligible, but it was still not selected under the current constraints."
             )
         elif item.simulated_price_inr > budget_inr:
             reason = (
@@ -104,7 +116,8 @@ def build_given_up(
             why=(
                 item.status_reason
                 if item.selection_status == "not_selected"
-                else "Blocked by auditor conflict cap; verify before paying."
+                else "Held out by the ₹0 auditor conflict cap pending human review; "
+                "verify before paying."
             ),
         )
         for item in unselected_sorted[:4]
@@ -255,3 +268,118 @@ def build_could_prove_wrong(
         "simulated prices enough to change affordability, the optimal allocation would change."
     )
     return evidence
+
+
+def build_recommendation(
+    *,
+    creator_id: str,
+    selected: bool,
+    status_reason: str,
+    prediction: PredictionOut,
+    history: HistoryComparison,
+    auditor: AuditorOut,
+    trend: TrendOut,
+    conflict: ConflictOut,
+    trend_multiplier: float,
+) -> RecommendationOut:
+    """Build the required per-creator recommendation explanation fields."""
+    why_parts: list[str] = []
+    if selected:
+        why_parts.append(status_reason)
+        if auditor.brand_fit_reason:
+            why_parts.append(auditor.brand_fit_reason)
+        if trend.matched:
+            why_parts.append(
+                f"Trend planning assumption multiplier {trend_multiplier:.2f} for topic "
+                f"'{trend.topic_label}' (not a views prediction)."
+            )
+    else:
+        why_parts.append(status_reason)
+    why = " ".join(part for part in why_parts if part)
+
+    lower = float(prediction.lower_views)
+    upper = float(prediction.upper_views)
+    predicted = float(prediction.predicted_views)
+    predicted_range_text = (
+        f"{lower:,.0f}–{upper:,.0f} views (80% interval; point estimate {predicted:,.0f}; "
+        f"{prediction.target_label})"
+    )
+    earlier_posts = int(history.history_count)
+    if history.sufficient_history:
+        earlier_posts_note = (
+            f"{earlier_posts} earlier completed post(s) with approximate day-7 proxy outcomes."
+        )
+    elif earlier_posts > 0:
+        earlier_posts_note = (
+            f"{earlier_posts} earlier completed post(s) available (limited: fewer than 3); "
+            "the prediction relies mainly on metadata features."
+        )
+    else:
+        earlier_posts_note = (
+            "0 earlier completed posts available; the prediction relies on metadata features only."
+        )
+
+    if conflict.active:
+        if conflict.override_applied:
+            main_risk = (
+                "Manager confirmed a human review override of the ₹0 conflict hold for "
+                f"'{conflict.topic_label}', so the creator is eligible again. Original risk "
+                "remains: rising topic attention while Campaign Auditor flags "
+                f"{' '.join(auditor.flags) or 'an unusual pattern'}. Verify before paying; "
+                "this is a review flag, not an accusation."
+            )
+        else:
+            main_risk = (
+                f"Disagreement rule active: Trend Scout shows rising attention for "
+                f"'{conflict.topic_label}' while Campaign Auditor flags "
+                f"{' '.join(auditor.flags) or 'an unusual pattern'}. The creator is held out "
+                "of the plan with a ₹0 conflict spend cap until a human review is confirmed; "
+                "verify before paying. This is a review flag, not an accusation."
+            )
+    elif auditor.review_required:
+        main_risk = (
+            "Campaign Auditor review flag: "
+            + " ".join(auditor.flags)
+            + " This is a review signal, not an accusation."
+        )
+    elif not history.sufficient_history:
+        main_risk = (
+            f"Insufficient history: only {earlier_posts} earlier completed post(s); "
+            "the prediction relies on metadata features and carries wider uncertainty."
+        )
+    elif trend.matched and trend.direction == "declining":
+        main_risk = (
+            f"Trend Scout forecasts declining Wikipedia attention for '{trend.topic_label}' "
+            f"({trend.growth_pct_14d:+.1f}% 14-day forecast; attention proxy only)."
+        )
+    else:
+        main_risk = (
+            f"Model uncertainty: the 80% interval spans {lower:,.0f}–{upper:,.0f} views on an "
+            "approximate day-7 proxy; actual campaign outcomes may differ."
+        )
+
+    prove_wrong = (
+        f"If realised new-post views fall below the 80% lower bound of {lower:,.0f} views "
+        f"({prediction.target_label}), the case for {creator_id}'s allocation weakens and the "
+        "prediction/plan should be revised."
+    )
+    if auditor.review_required:
+        prove_wrong += (
+            " Human review confirming the flagged unusual pattern would also invalidate the "
+            "case for paying without verification."
+        )
+    elif not history.sufficient_history:
+        prove_wrong += (
+            " If comparable creators with at least 3 earlier completed posts outperform this "
+            "metadata-only prediction, the recommendation should be revisited."
+        )
+    return RecommendationOut(
+        why=why,
+        predicted_range_low_views=lower,
+        predicted_range_high_views=upper,
+        predicted_range_text=predicted_range_text,
+        earlier_posts=earlier_posts,
+        earlier_posts_note=earlier_posts_note,
+        main_risk=main_risk,
+        what_would_prove_it_wrong=prove_wrong,
+    )
