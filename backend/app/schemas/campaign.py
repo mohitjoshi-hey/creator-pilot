@@ -27,9 +27,12 @@ class ParsedIntent(BaseModel):
     budget_inr: float = Field(ge=0)
     platform: str = "YouTube"
     priorities: list[str] = []
+    campaign_topics: list[str] = []
     preferred_categories: list[str] = []
     excluded_creators: list[str] = []
     included_creators: list[str] = []
+    max_budget_share_per_creator: float = Field(default=0.25, ge=0.01, le=1.0)
+    minimum_creators: int = Field(default=3, ge=1, le=100)
     brief: CampaignBrief = Field(default_factory=CampaignBrief)
     brief_source: Literal["ai", "fallback"] = "fallback"
     parse_method: str = "deterministic_fallback"
@@ -71,6 +74,8 @@ class MessageInterpretation(BaseModel):
     creator_categories_add: list[str] = Field(default_factory=list, max_length=12)
     include_creator_ids: list[str] = Field(default_factory=list, max_length=20)
     exclude_creator_ids: list[str] = Field(default_factory=list, max_length=20)
+    max_budget_share_per_creator: float | None = Field(default=None, ge=0.01, le=1.0)
+    minimum_creators: int | None = Field(default=None, ge=1, le=100)
     product: str = Field(default="", max_length=200)
     audience: str = Field(default="", max_length=200)
     goal_metric: str = Field(default="", max_length=80)
@@ -119,11 +124,16 @@ class HistoryComparison(BaseModel):
 
 class AuditorOut(BaseModel):
     content_classification: str
+    primary_topic: str = "other"
+    topic_confidence: float = Field(default=0.0, ge=0, le=1)
     brand_relevance: float = Field(ge=0, le=1)
     brand_relevance_reasons: list[str] = []
+    brand_fit_reason: str = ""
     flags: list[str] = []
     review_required: bool = False
     assessment: str
+    data_completeness: float = Field(default=0.0, ge=0, le=1)
+    data_completeness_note: str = ""
     metrics: dict[str, float | int] = {}
 
 
@@ -152,6 +162,8 @@ class CreatorPlanItem(BaseModel):
     category_id: int
     category_name: str
     tags: list[str]
+    primary_topic: str = "other"
+    topic_confidence: float = 0.0
     subscribers: int
     selected: bool
     allocation_inr: float
@@ -167,7 +179,13 @@ class CreatorPlanItem(BaseModel):
     conflict: ConflictOut
     value_per_rupee: float
     priority_weight: float
-    selection_status: Literal["selected", "not_selected", "excluded", "blocked_by_conflict_cap"]
+    selection_status: Literal[
+        "selected",
+        "not_selected",
+        "excluded",
+        "blocked_by_conflict_cap",
+        "filtered_out_by_relevance",
+    ]
     status_reason: str
 
 
@@ -195,6 +213,8 @@ class GivenUpOut(BaseModel):
     summary: str
     dropped_creators: list[dict] = []
     added_creators: list[dict] = []
+    dropped_count: int = 0
+    added_count: int = 0
     budget_delta_inr: float = 0.0
     predicted_views_delta: float = 0.0
     opportunity_cost: list[OpportunityCostItem] = []
@@ -210,10 +230,13 @@ class PlanConstraints(BaseModel):
     budget_inr: float
     platform: str
     priorities: list[str]
+    campaign_topics: list[str] = []
     excluded_creators: list[str]
     included_creators: list[str]
     things_to_avoid: list[str] = []
     preferred_categories: list[str] = []
+    max_budget_share_per_creator: float = 0.25
+    minimum_creators: int = 3
 
 
 class PlanRevision(BaseModel):
@@ -238,6 +261,18 @@ class PlanRevision(BaseModel):
     approved: bool = False
     approved_at: datetime | None = None
     change_summary: str = ""
+    pool_size: int = 0
+    relevant_candidates: int = 0
+    filtered_out_by_relevance: int = 0
+    excluded_by_avoid: int = 0
+    eligible_candidates: int = 0
+    solve_time_ms: float = 0.0
+    plan_time_ms: float = 0.0
+    coverage_note: str = ""
+    shortage_warnings: list[str] = []
+    topic_coverage: dict[str, int] = {}
+    relevance_filter_applied: bool = True
+    relevance_filter_note: str = ""
 
 
 class RevisionSummary(BaseModel):
@@ -288,3 +323,11 @@ class CampaignApproveResponse(BaseModel):
     approved_revision_id: str
     message: str
     revisions: list[RevisionSummary]
+
+
+class CreatorSearchResponse(BaseModel):
+    query: str
+    total_alternatives: int
+    total_matches: int
+    returned: int
+    items: list[CreatorPlanItem] = []
