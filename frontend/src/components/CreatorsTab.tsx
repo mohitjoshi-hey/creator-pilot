@@ -1,28 +1,36 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   ChevronDown,
   ChevronUp,
   GitCompareArrows,
+  Search,
   ShieldAlert,
 } from 'lucide-react'
-import { formatInr, formatViews } from '../api'
-import type { CampaignOut, CreatorPlanItem, WhyNotItem } from '../types'
+import { formatInr, formatViews, searchCampaignCreators } from '../api'
+import type {
+  CampaignOut,
+  CreatorPlanItem,
+  CreatorSearchResponse,
+  WhyNotItem,
+} from '../types'
 import { AgentMark } from './AgentIdentity'
 import { Button, EmptyState, Panel, SectionHeading, StatusTag, inputClass, type Tone } from './ui'
 
-type Filter = 'selected' | 'all' | 'flagged'
+type Filter = 'selected' | 'search' | 'flagged'
 
 function statusTone(status: CreatorPlanItem['selection_status']): Tone {
   if (status === 'selected') return 'success'
   if (status === 'excluded') return 'danger'
   if (status === 'blocked_by_conflict_cap') return 'warning'
+  if (status === 'filtered_out_by_relevance') return 'neutral'
   return 'neutral'
 }
 
 function statusLabel(item: CreatorPlanItem): string {
-  if (item.selection_status === 'selected') return 'Selected'
+  if (item.selection_status === 'selected') return 'Recommended'
   if (item.selection_status === 'excluded') return 'Excluded'
   if (item.selection_status === 'blocked_by_conflict_cap') return 'Blocked by conflict cap'
+  if (item.selection_status === 'filtered_out_by_relevance') return 'Low brand fit'
   return 'Not selected'
 }
 
@@ -57,11 +65,13 @@ function CreatorRow({
               {statusLabel(item)}
             </StatusTag>
           </div>
-          <div className="mt-1 text-xs text-slate-600">
-            {item.category_name} · {item.tags.slice(0, 3).join(', ')}
+          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-600">
+            <StatusTag tone="accent">{item.primary_topic}</StatusTag>
+            <span>{item.category_name}</span>
           </div>
           <div className="mt-1 text-xs text-slate-500">
-            {formatViews(item.subscribers)} subscribers
+            {formatViews(item.subscribers)} subscribers · topic confidence{' '}
+            {Math.round((item.topic_confidence ?? 0) * 100)}%
           </div>
         </div>
 
@@ -70,7 +80,9 @@ function CreatorRow({
           <div className="font-semibold tabular-nums text-slate-900">
             {Math.round(item.auditor.brand_relevance * 100)}%
           </div>
-          <div className="text-xs text-slate-500">priority match</div>
+          <div className="text-xs text-slate-500">
+            brand fit · {Math.round((item.auditor.data_completeness ?? 0) * 100)}% data
+          </div>
         </div>
 
         <div className="text-sm">
@@ -228,6 +240,12 @@ function CreatorRow({
               {item.auditor.brand_relevance_reasons.map((reason) => (
                 <li key={reason}>{reason}</li>
               ))}
+              {item.auditor.data_completeness_note && (
+                <li>
+                  Data completeness {Math.round((item.auditor.data_completeness ?? 0) * 100)}%:{' '}
+                  {item.auditor.data_completeness_note}
+                </li>
+              )}
               {item.auditor.flags.map((flag) => (
                 <li key={flag} className="text-amber-700">
                   {flag}
@@ -383,14 +401,73 @@ export function CreatorsTab({
 }) {
   const revision = campaign.current_revision
   const [filter, setFilter] = useState<Filter>('selected')
+  const [searchQuery, setSearchQuery] = useState('')
+  const [searchState, setSearchState] = useState<{
+    query: string
+    result: CreatorSearchResponse | null
+    loading: boolean
+    error: string | null
+  }>({ query: '', result: null, loading: false, error: null })
 
   const counts = useMemo(() => {
     const selected = revision.items.filter((item) => item.selected).length
     const flagged = revision.items.filter(
       (item) => item.auditor.review_required || item.conflict.active,
     ).length
-    return { selected, all: revision.items.length, flagged }
-  }, [revision.items])
+    return {
+      selected,
+      other: Math.max(0, revision.pool_size - selected),
+      flagged,
+    }
+  }, [revision.items, revision.pool_size])
+
+  const trimmedQuery = searchQuery.trim()
+  const searchActive = filter === 'search' && trimmedQuery.length >= 2
+
+  useEffect(() => {
+    if (!searchActive) return
+    let cancelled = false
+    const timer = window.setTimeout(() => {
+      if (!cancelled) {
+        setSearchState({
+          query: trimmedQuery,
+          result: null,
+          loading: true,
+          error: null,
+        })
+      }
+      searchCampaignCreators(campaign.campaign_id, trimmedQuery)
+        .then((result) => {
+          if (!cancelled) {
+            setSearchState({
+              query: trimmedQuery,
+              result,
+              loading: false,
+              error: null,
+            })
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setSearchState({
+              query: trimmedQuery,
+              result: null,
+              loading: false,
+              error: 'Could not search creators. Check the backend connection and try again.',
+            })
+          }
+        })
+    }, 250)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [campaign.campaign_id, searchActive, trimmedQuery])
+
+  const searchReady = searchActive && searchState.query === trimmedQuery
+  const searchResult = searchReady ? searchState.result : null
+  const searchLoading = searchActive && (!searchReady || searchState.loading)
+  const searchError = searchReady ? searchState.error : null
 
   const filtered = useMemo(() => {
     if (filter === 'selected') return revision.items.filter((item) => item.selected)
@@ -399,13 +476,13 @@ export function CreatorsTab({
         (item) => item.auditor.review_required || item.conflict.active,
       )
     }
-    return revision.items
-  }, [filter, revision.items])
+    return searchResult?.items ?? []
+  }, [filter, revision.items, searchResult])
 
   const filters: Array<{ id: Filter; label: string; count: number }> = [
-    { id: 'selected', label: 'Selected', count: counts.selected },
-    { id: 'all', label: 'All creators', count: counts.all },
+    { id: 'selected', label: 'Recommended', count: counts.selected },
     { id: 'flagged', label: 'Review flags', count: counts.flagged },
+    { id: 'search', label: 'Search other creators', count: counts.other },
   ]
 
   return (
@@ -414,11 +491,12 @@ export function CreatorsTab({
         <div>
           <div className="cp-eyebrow text-indigo-600">Allocation workspace</div>
           <h2 className="mt-1 text-xl font-semibold tracking-[-0.025em] text-slate-950">
-            Creator allocation
+            Recommended creators
           </h2>
           <p className="mt-1.5 max-w-3xl text-sm leading-5 text-slate-500">
-            Selected creators appear first. Predictions are {revision.prediction_label}; prices
-            are {revision.pricing_label}.
+            Recommended creators for this brief appear first. Other eligible creators are
+            searchable on demand by creator ID, topic, category or tag. Predictions are{' '}
+            {revision.prediction_label}; prices are {revision.pricing_label}.
           </p>
         </div>
         <div
@@ -452,6 +530,39 @@ export function CreatorsTab({
         </div>
       </div>
 
+      {filter === 'search' && (
+        <Panel className="p-4">
+          <label htmlFor="creator-search" className="cp-eyebrow text-slate-500">
+            Search creators not currently recommended
+          </label>
+          <div className="relative mt-2">
+            <Search
+              className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400"
+              aria-hidden="true"
+            />
+            <input
+              id="creator-search"
+              type="search"
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+              placeholder="Type at least 2 characters, e.g. skincare, CP-125, gaming, finance"
+              className={`pl-9 ${inputClass}`}
+            />
+          </div>
+          <p className="mt-2 text-xs text-slate-500">
+            {searchQuery.trim().length < 2
+              ? 'Search is on demand: no list of the full creator pool is shown by default.'
+              : searchLoading
+                ? 'Searching the remaining creator pool…'
+                : searchError
+                  ? searchError
+                  : searchResult
+                    ? `${searchResult.total_matches} other creator${searchResult.total_matches === 1 ? '' : 's'} matched; showing ${searchResult.returned} of up to 30 results.`
+                    : 'Type at least 2 characters to search.'}
+          </p>
+        </Panel>
+      )}
+
       <Panel className="overflow-hidden">
         <div className="hidden grid-cols-[minmax(0,1.45fr)_minmax(0,0.75fr)_minmax(0,1.15fr)_minmax(0,1.05fr)_minmax(0,1.35fr)_auto] gap-4 border-b border-slate-200 bg-slate-50/80 px-5 py-3 lg:grid">
           <span className="cp-eyebrow text-slate-500">Creator</span>
@@ -464,8 +575,26 @@ export function CreatorsTab({
         {filtered.length === 0 ? (
           <div className="p-4">
             <EmptyState
-              title="No creators match this view"
-              description="Try another filter or refine the campaign constraints."
+              title={
+                filter === 'search'
+                  ? searchQuery.trim().length < 2
+                    ? 'Search other creators on demand'
+                    : searchLoading
+                      ? 'Searching other creators…'
+                      : searchError
+                        ? 'Search unavailable'
+                        : 'No other creators match this search'
+                  : 'No creators match this view'
+              }
+              description={
+                filter === 'search'
+                  ? searchQuery.trim().length < 2
+                    ? 'Enter a creator ID, topic, category or tag to inspect other creators without turning the planner into a creator directory.'
+                    : searchError
+                      ? searchError
+                      : 'Try another ID, topic or category, or refine the campaign constraints.'
+                  : 'Try another filter or refine the campaign constraints.'
+              }
             />
           </div>
         ) : (
