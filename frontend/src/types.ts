@@ -27,9 +27,12 @@ export interface ParsedIntent {
   budget_inr: number
   platform: string
   priorities: string[]
+  campaign_topics: string[]
   preferred_categories: string[]
   excluded_creators: string[]
   included_creators: string[]
+  max_budget_share_per_creator: number
+  minimum_creators: number
   brief: CampaignBrief
   brief_source: 'ai' | 'fallback'
   parse_method: string
@@ -66,11 +69,16 @@ export interface HistoryComparison {
 
 export interface AuditorOut {
   content_classification: string
+  primary_topic: string
+  topic_confidence: number
   brand_relevance: number
   brand_relevance_reasons: string[]
+  brand_fit_reason: string
   flags: string[]
   review_required: boolean
   assessment: string
+  data_completeness: number
+  data_completeness_note: string
   metrics: Record<string, number>
 }
 
@@ -99,6 +107,8 @@ export interface CreatorPlanItem {
   category_id: number
   category_name: string
   tags: string[]
+  primary_topic: string
+  topic_confidence: number
   subscribers: number
   selected: boolean
   allocation_inr: number
@@ -142,6 +152,8 @@ export interface GivenUpOut {
   summary: string
   dropped_creators: Array<Record<string, string | number>>
   added_creators: Array<Record<string, string | number>>
+  dropped_count: number
+  added_count: number
   budget_delta_inr: number
   predicted_views_delta: number
   opportunity_cost: OpportunityCostItem[]
@@ -169,10 +181,13 @@ export interface PlanRevision {
     budget_inr: number
     platform: string
     priorities: string[]
+    campaign_topics: string[]
     excluded_creators: string[]
     included_creators: string[]
     things_to_avoid: string[]
     preferred_categories: string[]
+    max_budget_share_per_creator: number
+    minimum_creators: number
   }
   explanations: ExplanationsOut
   objective_score: number
@@ -183,6 +198,26 @@ export interface PlanRevision {
   approved: boolean
   approved_at: string | null
   change_summary: string
+  pool_size: number
+  relevant_candidates: number
+  filtered_out_by_relevance: number
+  excluded_by_avoid: number
+  eligible_candidates: number
+  solve_time_ms: number
+  plan_time_ms: number
+  coverage_note: string
+  shortage_warnings: string[]
+  topic_coverage: Record<string, number>
+  relevance_filter_applied: boolean
+  relevance_filter_note: string
+}
+
+export interface CreatorSearchResponse {
+  query: string
+  total_alternatives: number
+  total_matches: number
+  returned: number
+  items: CreatorPlanItem[]
 }
 
 export interface RevisionSummary {

@@ -1,5 +1,5 @@
 import axios from 'axios'
-import type { CampaignOut, HealthOut } from './types'
+import type { CampaignOut, CreatorSearchResponse, HealthOut } from './types'
 
 const baseURL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000'
 
@@ -22,6 +22,17 @@ export async function refineCampaign(
   const response = await client.post<CampaignOut>(
     `/api/campaigns/${campaignId}/refine`,
     { sentence },
+  )
+  return response.data
+}
+
+export async function searchCampaignCreators(
+  campaignId: string,
+  query: string,
+): Promise<CreatorSearchResponse> {
+  const response = await client.get<CreatorSearchResponse>(
+    `/api/campaigns/${campaignId}/creators`,
+    { params: { q: query } },
   )
   return response.data
 }
