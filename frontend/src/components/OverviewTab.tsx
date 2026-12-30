@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -19,7 +20,7 @@ import {
 } from 'recharts'
 import { formatInr, formatViews } from '../api'
 import type { CampaignOut, CreatorPlanItem } from '../types'
-import { Alert, EmptyState, Panel, SectionHeading, StatusTag } from './ui'
+import { Alert, Button, EmptyState, Panel, SectionHeading, StatusTag, inputClass } from './ui'
 
 interface ChartDatum {
   creator_id: string
@@ -163,11 +164,31 @@ function ConstraintLabel({ children }: { children: React.ReactNode }) {
 export function OverviewTab({
   campaign,
   onOpenCreators,
+  onRefine,
+  refining,
 }: {
   campaign: CampaignOut
   onOpenCreators: () => void
+  onRefine: (text: string) => void
+  refining: boolean
 }) {
   const revision = campaign.current_revision
+  const [sharePercent, setSharePercent] = useState(
+    Math.round(revision.constraints.max_budget_share_per_creator * 100),
+  )
+  const [minimumCreators, setMinimumCreators] = useState(
+    revision.constraints.minimum_creators,
+  )
+  const assumptionsValid =
+    Number.isFinite(sharePercent) &&
+    sharePercent >= 1 &&
+    sharePercent <= 100 &&
+    Number.isFinite(minimumCreators) &&
+    minimumCreators >= 1 &&
+    minimumCreators <= 100
+  const assumptionsChanged =
+    sharePercent !== Math.round(revision.constraints.max_budget_share_per_creator * 100) ||
+    minimumCreators !== revision.constraints.minimum_creators
   const items = revision.items
   const selected = items.filter((item) => item.selected)
   const sufficientHistory = selected.filter((item) => item.history.sufficient_history).length
@@ -197,6 +218,16 @@ export function OverviewTab({
         </div>
         <StatusTag tone="neutral">Solver: {revision.solver_status}</StatusTag>
       </div>
+
+      {revision.shortage_warnings.length > 0 && (
+        <Alert tone="warning" title="Data or constraint shortage">
+          <ul className="list-disc space-y-1 pl-4 text-sm leading-5">
+            {revision.shortage_warnings.map((warning) => (
+              <li key={warning}>{warning}</li>
+            ))}
+          </ul>
+        </Alert>
+      )}
 
       {(conflictCount > 0 || reviewCount > 0) && (
         <Alert tone="warning" className="border-amber-200/80 bg-amber-50/70 shadow-[0_14px_34px_-28px_rgba(180,83,9,0.55)]">
@@ -322,6 +353,136 @@ export function OverviewTab({
         </Panel>
       </div>
 
+      <Panel className="p-5">
+        <SectionHeading
+          eyebrow="Decision controls"
+          icon={<FileCheck2 className="h-4 w-4" />}
+          title="Pool diagnostics and editable assumptions"
+          description="Relevance filtering runs first, then PuLP optimises within budget, max share per creator and minimum creator count."
+        />
+        <dl className="mt-4 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+          <div>
+            <dt className="cp-eyebrow text-slate-500">Pool size</dt>
+            <dd className="mt-1 font-semibold tabular-nums text-slate-950">
+              {revision.pool_size}
+            </dd>
+          </div>
+          <div>
+            <dt className="cp-eyebrow text-slate-500">Relevant candidates</dt>
+            <dd className="mt-1 font-semibold tabular-nums text-slate-950">
+              {revision.relevant_candidates}
+            </dd>
+          </div>
+          <div>
+            <dt className="cp-eyebrow text-slate-500">Filtered by relevance</dt>
+            <dd className="mt-1 font-semibold tabular-nums text-slate-950">
+              {revision.filtered_out_by_relevance}
+            </dd>
+          </div>
+          <div>
+            <dt className="cp-eyebrow text-slate-500">Excluded by avoid</dt>
+            <dd className="mt-1 font-semibold tabular-nums text-slate-950">
+              {revision.excluded_by_avoid}
+            </dd>
+          </div>
+          <div>
+            <dt className="cp-eyebrow text-slate-500">Eligible for solver</dt>
+            <dd className="mt-1 font-semibold tabular-nums text-slate-950">
+              {revision.eligible_candidates}
+            </dd>
+          </div>
+          <div>
+            <dt className="cp-eyebrow text-slate-500">Selected</dt>
+            <dd className="mt-1 font-semibold tabular-nums text-slate-950">
+              {selected.length}
+            </dd>
+          </div>
+          <div>
+            <dt className="cp-eyebrow text-slate-500">Solve time</dt>
+            <dd className="mt-1 font-semibold tabular-nums text-slate-950">
+              {revision.solve_time_ms.toFixed(1)} ms
+            </dd>
+          </div>
+          <div>
+            <dt className="cp-eyebrow text-slate-500">Plan generation</dt>
+            <dd className="mt-1 font-semibold tabular-nums text-slate-950">
+              {revision.plan_time_ms.toFixed(0)} ms
+            </dd>
+          </div>
+        </dl>
+        <p className="mt-3 text-xs leading-5 text-slate-500">{revision.coverage_note}</p>
+        {!revision.relevance_filter_applied && (
+          <p className="mt-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs leading-5 text-slate-600">
+            {revision.relevance_filter_note ||
+              'No campaign topic matched the request; no relevance filter was applied (all creators eligible).'}
+          </p>
+        )}
+        {Object.keys(revision.topic_coverage).length > 0 && (
+          <div className="mt-3 flex flex-wrap items-center gap-1.5">
+            <span className="cp-eyebrow text-slate-500">Topic coverage</span>
+            {Object.entries(revision.topic_coverage).map(([topic, count]) => (
+              <StatusTag key={topic} tone={count < 5 ? 'warning' : 'neutral'}>
+                {topic}: {count}
+              </StatusTag>
+            ))}
+          </div>
+        )}
+
+        <div className="mt-5 border-t border-slate-100 pt-4">
+          <div className="cp-eyebrow text-slate-500">Editable assumptions</div>
+          <div className="mt-2 grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end">
+            <div>
+              <label htmlFor="max-share" className="text-xs font-medium text-slate-700">
+                Max share of budget per creator (%)
+              </label>
+              <input
+                id="max-share"
+                type="number"
+                min={1}
+                max={100}
+                step={1}
+                value={sharePercent}
+                onChange={(event) => setSharePercent(Number(event.target.value))}
+                className={`mt-1 ${inputClass}`}
+              />
+            </div>
+            <div>
+              <label htmlFor="min-creators" className="text-xs font-medium text-slate-700">
+                Minimum creators
+              </label>
+              <input
+                id="min-creators"
+                type="number"
+                min={1}
+                max={100}
+                step={1}
+                value={minimumCreators}
+                onChange={(event) => setMinimumCreators(Number(event.target.value))}
+                className={`mt-1 ${inputClass}`}
+              />
+            </div>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={refining || !assumptionsValid || !assumptionsChanged}
+              onClick={() =>
+                onRefine(
+                  `Set max share of budget per creator to ${sharePercent}% and minimum creators to ${minimumCreators}.`,
+                )
+              }
+            >
+              Apply assumptions
+            </Button>
+          </div>
+          <p className="mt-2 text-xs text-slate-500">
+            Current plan assumes at most{' '}
+            {Math.round(revision.constraints.max_budget_share_per_creator * 100)}% of budget per
+            creator and at least {revision.constraints.minimum_creators} creators. Changes create
+            a new revision and re-optimise with the relevant pool.
+          </p>
+        </div>
+      </Panel>
+
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <Panel className="p-5">
           <SectionHeading
@@ -385,6 +546,23 @@ export function OverviewTab({
                   ))
                 ) : (
                   <span className="text-slate-500">None mapped</span>
+                )}
+              </dd>
+            </div>
+            <div className="border-t border-slate-100 pt-3.5">
+              <ConstraintLabel>Campaign topic filter</ConstraintLabel>
+              <dd className="mt-1.5 flex flex-wrap gap-1.5">
+                {constraints.campaign_topics.length > 0 ? (
+                  constraints.campaign_topics.map((topic) => (
+                    <StatusTag key={topic} tone="accent">
+                      {topic}
+                    </StatusTag>
+                  ))
+                ) : (
+                  <span className="text-slate-500">
+                    {revision.relevance_filter_note ||
+                      'No topic matched - no relevance filter applied (all creators eligible)'}
+                  </span>
                 )}
               </dd>
             </div>
