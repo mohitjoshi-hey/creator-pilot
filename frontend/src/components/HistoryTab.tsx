@@ -179,49 +179,69 @@ export function HistoryTab({ campaign }: { campaign: CampaignOut }) {
 
           <div className="mt-5 grid gap-4 border-t border-slate-100 pt-4 md:grid-cols-2">
             <div>
-              <h3 className="cp-eyebrow text-slate-500">Dropped in this revision</h3>
+              <h3 className="cp-eyebrow text-slate-500">
+                Dropped in this revision ({givenUp.dropped_count})
+              </h3>
               {givenUp.dropped_creators.length === 0 ? (
                 <p className="mt-2 text-sm text-slate-500">No creators were dropped.</p>
               ) : (
-                <ul className="mt-2.5 divide-y divide-rose-100 overflow-hidden rounded-lg border border-rose-200/80 bg-rose-50/30">
-                  {givenUp.dropped_creators.map((item) => (
-                    <li
-                      key={String(item.creator_id)}
-                      className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-sm"
-                    >
-                      <span className="font-medium text-slate-950">
-                        {String(item.creator_id)}
-                      </span>
-                      <span className="text-right text-xs text-slate-500">
-                        {String(item.category_name)} ·{' '}
-                        <span className="tabular-nums">{formatInr(Number(item.allocation_inr))}</span>
-                      </span>
-                    </li>
-                  ))}
-                </ul>
+                <>
+                  <ul className="mt-2.5 divide-y divide-rose-100 overflow-hidden rounded-lg border border-rose-200/80 bg-rose-50/30">
+                    {givenUp.dropped_creators.map((item) => (
+                      <li
+                        key={String(item.creator_id)}
+                        className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-sm"
+                      >
+                        <span className="font-medium text-slate-950">
+                          {String(item.creator_id)}
+                        </span>
+                        <span className="text-right text-xs text-slate-500">
+                          {String(item.category_name)} ·{' '}
+                          <span className="tabular-nums">{formatInr(Number(item.allocation_inr))}</span>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  {givenUp.dropped_count > givenUp.dropped_creators.length && (
+                    <p className="mt-2 text-xs text-slate-500">
+                      Showing {givenUp.dropped_creators.length} example IDs of{' '}
+                      {givenUp.dropped_count} dropped creators.
+                    </p>
+                  )}
+                </>
               )}
             </div>
             <div>
-              <h3 className="cp-eyebrow text-slate-500">Added in this revision</h3>
+              <h3 className="cp-eyebrow text-slate-500">
+                Added in this revision ({givenUp.added_count})
+              </h3>
               {givenUp.added_creators.length === 0 ? (
                 <p className="mt-2 text-sm text-slate-500">No creators were added.</p>
               ) : (
-                <ul className="mt-2.5 divide-y divide-emerald-100 overflow-hidden rounded-lg border border-emerald-200/80 bg-emerald-50/30">
-                  {givenUp.added_creators.map((item) => (
-                    <li
-                      key={String(item.creator_id)}
-                      className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-sm"
-                    >
-                      <span className="font-medium text-slate-950">
-                        {String(item.creator_id)}
-                      </span>
-                      <span className="text-right text-xs text-slate-500">
-                        {String(item.category_name)} ·{' '}
-                        <span className="tabular-nums">{formatInr(Number(item.allocation_inr))}</span>
-                      </span>
-                    </li>
-                  ))}
-                </ul>
+                <>
+                  <ul className="mt-2.5 divide-y divide-emerald-100 overflow-hidden rounded-lg border border-emerald-200/80 bg-emerald-50/30">
+                    {givenUp.added_creators.map((item) => (
+                      <li
+                        key={String(item.creator_id)}
+                        className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-sm"
+                      >
+                        <span className="font-medium text-slate-950">
+                          {String(item.creator_id)}
+                        </span>
+                        <span className="text-right text-xs text-slate-500">
+                          {String(item.category_name)} ·{' '}
+                          <span className="tabular-nums">{formatInr(Number(item.allocation_inr))}</span>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  {givenUp.added_count > givenUp.added_creators.length && (
+                    <p className="mt-2 text-xs text-slate-500">
+                      Showing {givenUp.added_creators.length} example IDs of{' '}
+                      {givenUp.added_count} added creators.
+                    </p>
+                  )}
+                </>
               )}
             </div>
           </div>
