@@ -39,8 +39,9 @@ def test_refinement_budget_exclude_include_and_validation():
     assert any("Budget" in change for change in changes)
     updated2, changes2 = apply_refinement(updated, "Include CP-012 and prioritise trust.")
     assert "CP-012" in updated2.included_creators
-    assert "trust" in updated2.priorities
-    assert changes2
+    assert "trust" not in updated2.priorities
+    assert any("CP-012" in change for change in changes2)
+    assert not any("trust" in change.lower() and "added" in change.lower() for change in changes2)
     with pytest.raises(ValueError):
         apply_refinement(parsed, "hello there")
 

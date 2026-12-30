@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import re
 from functools import cache
+from typing import Literal
 
 from app.core.config import DEMO_BUDGET_INR
-from app.schemas.campaign import ParsedIntent
+from app.schemas.campaign import CampaignBrief, MessageInterpretation, ParsedIntent
 from app.services import llm
+from app.services.catalog import list_creators
 
 PRIORITY_KEYWORDS: dict[str, list[str]] = {
     "education": ["education", "educational", "learning", "teach", "tutorial", "howto", "how-to"],
@@ -26,13 +28,80 @@ PRIORITY_KEYWORDS: dict[str, list[str]] = {
     "trust": ["trust", "credibility", "transparency", "authority", "reliable"],
     "awareness": ["awareness", "reach", "visibility", "views"],
     "conversions": ["conversion", "conversions", "signups", "sales", "roi"],
-    "travel": ["travel", "tourism"],
+    "travel": ["travel", "tourism", "trip", "vacation"],
     "food": ["food", "cooking", "recipe"],
-    "beauty": ["beauty", "skincare", "makeup"],
+    "beauty": [
+        "beauty",
+        "skincare",
+        "skin care",
+        "sunscreen",
+        "sunblock",
+        "makeup",
+        "style",
+        "lifestyle",
+    ],
     "entertainment": ["entertainment", "comedy", "fun"],
     "auto": ["auto", "car", "vehicle", "ev", "electric vehicle"],
     "news": ["news", "politics", "current affairs"],
     "sports": ["sports", "athlete", "cricket", "football"],
+}
+
+# Maps plain-language concepts to real catalog tags. Values are tuples for stable order.
+TOPIC_ALIASES: dict[str, tuple[str, ...]] = {
+    "beauty": ("style", "lifestyle"),
+    "skincare": ("style", "lifestyle"),
+    "skin care": ("style", "lifestyle"),
+    "sunscreen": ("style", "lifestyle"),
+    "sunblock": ("style", "lifestyle"),
+    "makeup": ("style", "lifestyle"),
+    "fashion": ("style", "lifestyle"),
+    "style": ("style",),
+    "lifestyle": ("lifestyle",),
+    "howto": ("howto",),
+    "how-to": ("howto",),
+    "diy": ("howto", "style"),
+    "education": ("education", "howto"),
+    "educational": ("education", "howto"),
+    "learning": ("education", "howto"),
+    "tutorial": ("howto", "education"),
+    "technology": ("technology", "ai", "software", "science"),
+    "tech": ("technology", "software"),
+    "ai": ("ai", "software", "technology"),
+    "software": ("software", "technology"),
+    "productivity": ("software", "technology"),
+    "science": ("science", "technology"),
+    "gaming": ("gaming", "games"),
+    "games": ("gaming", "games", "entertainment"),
+    "esports": ("gaming", "games"),
+    "fitness": ("fitness", "health"),
+    "health": ("health", "fitness"),
+    "wellness": ("health", "fitness", "lifestyle"),
+    "finance": ("finance",),
+    "money": ("finance",),
+    "investing": ("finance",),
+    "fintech": ("finance", "technology"),
+    "budgeting": ("finance",),
+    "personal finance": ("finance",),
+    "auto": ("auto", "vehicles"),
+    "car": ("auto", "vehicles"),
+    "cars": ("auto", "vehicles"),
+    "vehicle": ("vehicles", "auto"),
+    "vehicles": ("vehicles", "auto"),
+    "ev": ("ev", "auto", "vehicles"),
+    "electric vehicle": ("ev", "auto", "vehicles"),
+    "news": ("news", "politics"),
+    "politics": ("politics", "news"),
+    "current affairs": ("news", "politics"),
+    "sports": ("sports",),
+    "cricket": ("sports",),
+    "football": ("sports",),
+    "athlete": ("sports",),
+    "entertainment": ("entertainment", "lifestyle"),
+    "comedy": ("entertainment",),
+    "travel": ("lifestyle",),
+    "food": ("howto", "lifestyle"),
+    "cooking": ("howto", "lifestyle"),
+    "recipe": ("howto", "lifestyle"),
 }
 
 
@@ -66,6 +135,121 @@ def _keyword_regex(keyword: str) -> re.Pattern[str]:
 def keyword_matches(keyword: str, text: str) -> bool:
     """Return whether a keyword or phrase appears as whole word(s) in text."""
     return bool(_keyword_regex(keyword).search(text))
+
+
+@cache
+def _catalog_vocab() -> tuple[tuple[str, ...], tuple[str, ...], dict[str, frozenset[str]]]:
+    creators = list_creators()
+    categories = tuple(sorted({str(c["category_name"]) for c in creators}))
+    tags = tuple(sorted({str(tag) for c in creators for tag in c.get("tags", [])}))
+    category_tags: dict[str, set[str]] = {}
+    for creator in creators:
+        category_tags.setdefault(str(creator["category_name"]), set()).update(
+            str(tag) for tag in creator.get("tags", [])
+        )
+    return categories, tags, {key: frozenset(value) for key, value in category_tags.items()}
+
+
+def catalog_categories() -> list[str]:
+    return list(_catalog_vocab()[0])
+
+
+def catalog_tags() -> list[str]:
+    return list(_catalog_vocab()[1])
+
+
+def _unique(items: list[str]) -> list[str]:
+    seen: set[str] = set()
+    result: list[str] = []
+    for item in items:
+        if item and item not in seen:
+            seen.add(item)
+            result.append(item)
+    return result
+
+
+def map_topics_to_catalog(raw_topics: list[str]) -> tuple[list[str], list[str]]:
+    """Map free-text topic labels to real catalog tags; report unmapped inputs."""
+    actual_tags = set(_catalog_vocab()[1])
+    mapped: list[str] = []
+    unmapped: list[str] = []
+    for raw in raw_topics:
+        term = " ".join(str(raw).lower().split())
+        if not term:
+            continue
+        hits: list[str] = []
+        if term in actual_tags:
+            hits.append(term)
+        for alias, alias_tags in TOPIC_ALIASES.items():
+            if keyword_matches(alias, term):
+                hits.extend(tag for tag in alias_tags if tag in actual_tags)
+        if hits:
+            mapped.extend(hits)
+        else:
+            unmapped.append(str(raw))
+    return _unique(mapped), unmapped
+
+
+def _categories_for_tags(tags: list[str]) -> list[str]:
+    wanted = set(tags)
+    if not wanted:
+        return []
+    return [
+        category
+        for category, category_tags in _catalog_vocab()[2].items()
+        if category_tags.intersection(wanted)
+    ]
+
+
+def map_categories_to_catalog(
+    raw_categories: list[str], mapped_tags: list[str] | None = None
+) -> tuple[list[str], list[str]]:
+    """Map free-text category labels to real catalog category names."""
+    categories, tags, category_tags = _catalog_vocab()
+    actual_tags = set(tags)
+    by_lower = {category.lower(): category for category in categories}
+    mapped: list[str] = []
+    unmapped: list[str] = []
+    for raw in raw_categories:
+        term = " ".join(str(raw).lower().split())
+        if not term:
+            continue
+        if term in by_lower:
+            mapped.append(by_lower[term])
+            continue
+        hits = {term} if term in actual_tags else set()
+        for alias, alias_tags in TOPIC_ALIASES.items():
+            if keyword_matches(alias, term):
+                hits.update(tag for tag in alias_tags if tag in actual_tags)
+        matches = [
+            category
+            for category in categories
+            if hits.intersection(category_tags.get(category, frozenset()))
+            or keyword_matches(term, category.lower())
+        ]
+        if matches:
+            mapped.extend(matches)
+        else:
+            unmapped.append(str(raw))
+    if mapped_tags:
+        mapped.extend(_categories_for_tags(mapped_tags))
+    return _unique(mapped), unmapped
+
+
+def _ensure_catalog_values(brief: CampaignBrief) -> tuple[CampaignBrief, list[str]]:
+    normalized = brief.model_copy(deep=True)
+    topics, unmapped_topics = map_topics_to_catalog(normalized.topics)
+    categories, unmapped_categories = map_categories_to_catalog(
+        normalized.creator_categories, mapped_tags=topics
+    )
+    normalized.topics = topics
+    normalized.creator_categories = categories
+    notes: list[str] = []
+    if unmapped_topics:
+        notes.append("Ignored unmapped topic(s) not present in the creator catalog.")
+    if unmapped_categories:
+        notes.append("Ignored unmapped creator category value(s) not present in the catalog.")
+    return normalized, notes
 
 
 _CURRENCY = r"(?:₹|\brs(?![A-Za-z])\.?|\binr(?![A-Za-z]))"
@@ -127,7 +311,116 @@ _BUDGET_CUE_RE = re.compile(
     re.I,
 )
 
-_PRIORITY_CUE_RE = re.compile(r"\b(?:prioritis|prioritiz|focus\s+on|prefer|emphas)", re.I)
+_PRIORITY_CUE_RE = re.compile(
+    r"\b(?:prioritis|prioritiz|focus\s+on|prefer|emphas|care\s+more\s+about)", re.I
+)
+
+_AVOID_CUE_RE = re.compile(
+    r"\b(?:no|avoid(?:s|ed|ing)?|without|skip(?:s|ped|ping)?|exclude(?:s|d|ing)?|"
+    r"remov(?:e|es|ed|ing)|drop(?:s|ped|ping)?|get\s+rid\s+of|"
+    r"don'?t\s+want|do\s+not\s+want|not\s+interested\s+in|stop\s+using)\b",
+    re.I,
+)
+_AVOID_BREAK_RE = re.compile(
+    r"\b(?:prioriti[sz]e|focus\s+on|prefer|include|add|keep|mandatory)\b", re.I
+)
+
+_ALLOW_CUE_RE = re.compile(
+    r"\b(?:allow(?:s|ed|ing)?|bring\s+back|restore(?:s|d|ing)?|permit(?:s|ted|ting)?|"
+    r"re-?allow|un-?exclude)\b",
+    re.I,
+)
+_HYPOTHETICAL_BUDGET_RE = re.compile(
+    r"\b(?:what\s+if|if\s+(?:the\s+|our\s+|my\s+)?budget\s+(?:was|were|is|became)|"
+    r"suppose|supposing|hypothetically|what\s+would\s+happen\s+if)\b",
+    re.I,
+)
+_ASK_FOR_BUDGET_RE = re.compile(
+    r"\b(?:cheaper|too\s+expensive|(?:reduce|lower|cut|shrink)\s+(?:the\s+|my\s+|our\s+)?"
+    r"(?:budget|cost|costs|spend|spending))\b",
+    re.I,
+)
+_ADD_CATEGORY_CUE_RE = re.compile(
+    r"\b(?:add|include|bring\s+in|recommend|want\s+more|need\s+more|show\s+me\s+more)\b",
+    re.I,
+)
+_APPROVAL_WORD_RE = re.compile(
+    r"\b(?:approve|approves|approving|approval|confirm|finali[sz]e|sign\s*off|"
+    r"lock\s+in|looks?\s+good)\b",
+    re.I,
+)
+_NOT_READY_APPROVAL_RE = re.compile(
+    r"(?:\b(?:not\s+ready|not\s+willing|not\s+yet|later|hold\s+off|wait)\b.{0,40}"
+    r"\b(?:approve|approval|confirm|finali[sz]e|sign\s*off)\b|"
+    r"\b(?:approve|approval|confirm|finali[sz]e|sign\s*off)\b.{0,40}"
+    r"\b(?:not\s+ready|not\s+yet|later)\b|"
+    r"\b(?:don'?t|do\s+not|not)\s+(?:approve|approval|confirm|finali[sz]e)\b)",
+    re.I,
+)
+_TRUST_WORD_RE = re.compile(r"\btrust(?:worthy|worthiness)?\b", re.I)
+_TRUST_NOTE = "Trust cannot be measured by this app; no trust metric or trust score exists."
+_QUESTION_OPEN_RE = re.compile(
+    r"^\s*(?:why|what|how|should|is|are|am|do|does|did|when|where|which|who|whom|whose)\b",
+    re.I,
+)
+_RELATIVE_BUDGET_DECREASE_RE = re.compile(
+    r"\b(?:reduce|lower|decrease|cut|shrink|trim|slash|drop)\b[^.!?;]{0,40}\bby\b",
+    re.I,
+)
+_RELATIVE_BUDGET_INCREASE_RE = re.compile(
+    r"\b(?:increase|raise|bump|boost|grow|top\s+up)\b[^.!?;]{0,40}\bby\b",
+    re.I,
+)
+_ADD_TO_BUDGET_RE = re.compile(
+    r"\badd(?:s|ed|ing)?\b[^.!?;]{0,40}\bto\s+(?:the\s+|my\s+|our\s+)?budget\b",
+    re.I,
+)
+_BUDGET_CONTEXT_RE = re.compile(r"\b(?:budget|spend|spending|allocation|cost)\b", re.I)
+_NEGATION_BEFORE_CUE_RE = re.compile(
+    r"\b(?:don'?t|do\s+not|not|never|should\s+not|shouldn'?t|must\s+not|mustn'?t|"
+    r"cannot|can'?t)\s+(?:\w+\s+){0,2}$",
+    re.I,
+)
+_NEGATED_REMOVE_RE = re.compile(
+    r"\b(?:don'?t|do\s+not|not|never|should\s+not|shouldn'?t|must\s+not|mustn'?t|"
+    r"cannot|can'?t)\s+(?:\w+\s+){0,2}?(?:remove|exclude|drop|skip|avoid|ban|block|"
+    r"get\s+rid\s+of)\b",
+    re.I,
+)
+
+_CHANGE_ACTIONS = {
+    "change_budget",
+    "exclude_categories",
+    "allow_categories",
+    "change_priorities",
+    "add_categories",
+    "update_brief",
+}
+
+_COMPARISON_RE = re.compile(
+    r"\b(?:care\s+more\s+about|more\s+about|prefer|prioriti[sz]e|focus\s+more\s+on|value)"
+    r"\s+(.+?)\s+(?:than|over|instead\s+of)\s+(.+?)(?=[,.;!?]|$)",
+    re.I,
+)
+
+_LAUNCH_PRODUCT_AUDIENCE_RE = re.compile(
+    r"\b(?:launching|launch|promoting|promote|advertising|advertise|selling|sell)\s+"
+    r"(?:a|an|the)?\s*(?P<product>[^,.;]+?)\s+for\s+(?P<audience>[^,.;]+?)"
+    r"(?=\s+(?:and\s+)?(?:we\s+)?(?:have|with|on|using|at|budget)\b|[,.;]|$)",
+    re.I,
+)
+_PLAN_PRODUCT_RE = re.compile(
+    r"\b(?:plan|create|build|run)\s+(?:a|an)?\s*(?:[A-Za-z]+\s+)?campaign\s+for\s+"
+    r"(?:a|an|the)?\s*(?P<product>[^,.;]+?)"
+    r"(?=\s+(?:with|targeting|prioritising|prioritizing|and|budget)\b|[,.;]|$)",
+    re.I,
+)
+_AUDIENCE_RE = re.compile(
+    r"\b(?:for|targeting|aimed\s+at)\s+(?P<audience>[^,.;]*?\b(?:college\s+students|"
+    r"students|young\s+adults|professionals|parents|families|beginners|women|men|"
+    r"teens|adults|users|buyers|customers)\b)",
+    re.I,
+)
 
 
 def _to_amount(number_text: str, unit: str | None) -> float:
@@ -171,12 +464,164 @@ def extract_budget(sentence: str) -> float | None:
     return None
 
 
+def extract_relative_budget_delta(sentence: str) -> float | None:
+    """Return a signed relative budget change stated in the sentence, if any."""
+    for chunk in re.split(r"[.!?;]+", sentence):
+        amount = extract_budget(chunk)
+        if amount is None or amount <= 0:
+            continue
+        if _ADD_TO_BUDGET_RE.search(chunk) and _BUDGET_CONTEXT_RE.search(chunk):
+            return float(amount)
+        if not _BUDGET_CONTEXT_RE.search(chunk):
+            continue
+        if _RELATIVE_BUDGET_DECREASE_RE.search(chunk):
+            return -float(amount)
+        if _RELATIVE_BUDGET_INCREASE_RE.search(chunk):
+            return float(amount)
+    return None
+
+
 def extract_priorities(sentence: str) -> list[str]:
     found = []
     for priority, synonyms in PRIORITY_KEYWORDS.items():
         if any(keyword_matches(synonym, sentence) for synonym in synonyms):
             found.append(priority)
     return found
+
+
+def _is_trust_priority(value: str) -> bool:
+    cleaned = " ".join(str(value).strip().lower().split())
+    if not cleaned:
+        return False
+    return any(
+        keyword_matches(synonym, cleaned) for synonym in PRIORITY_KEYWORDS["trust"]
+    ) or keyword_matches(cleaned, "trust")
+
+
+def _cue_is_negated(chunk: str, cue_start: int) -> bool:
+    return bool(_NEGATION_BEFORE_CUE_RE.search(chunk[:cue_start]))
+
+
+def extract_negated_remove_terms(sentence: str) -> list[str]:
+    """Extract categories the manager explicitly said not to remove."""
+    terms: list[str] = []
+    for chunk in re.split(r"[.!?;]+", sentence):
+        for match in _NEGATED_REMOVE_RE.finditer(chunk):
+            tail = chunk[match.end() :]
+            tail = re.split(r"\b(?:but|however|instead)\b", tail, maxsplit=1, flags=re.I)[0]
+            for part in re.split(r",|\b(?:and|or)\b", tail):
+                normalized, _ = normalize_avoid_terms([part])
+                terms.extend(normalized)
+    return _unique(terms)
+
+
+def extract_priority_comparison(sentence: str) -> tuple[list[str], list[str]]:
+    match = _COMPARISON_RE.search(sentence)
+    if not match:
+        return [], []
+    preferred = extract_priorities(match.group(1))
+    discouraged = [item for item in extract_priorities(match.group(2)) if item not in preferred]
+    return preferred, discouraged
+
+
+def _first_keyword_match(synonyms: list[str], text: str) -> re.Match[str] | None:
+    matches = [_keyword_regex(synonym).search(text) for synonym in synonyms]
+    valid = [match for match in matches if match is not None]
+    return min(valid, key=lambda match: match.start()) if valid else None
+
+
+def extract_avoid_terms(sentence: str) -> tuple[list[str], set[str]]:
+    """Return catalog-aligned avoid terms and avoided priority keys."""
+    actual_tags = set(catalog_tags())
+    terms: list[str] = []
+    avoided_keys: set[str] = set()
+    for chunk in re.split(r"[.!?;]+", sentence):
+        cues = [
+            cue for cue in _AVOID_CUE_RE.finditer(chunk) if not _cue_is_negated(chunk, cue.start())
+        ]
+        if not cues:
+            continue
+        for priority, synonyms in PRIORITY_KEYWORDS.items():
+            match = _first_keyword_match(synonyms, chunk)
+            if match is None:
+                continue
+            preceding = [cue for cue in cues if cue.start() < match.start()]
+            if not preceding:
+                continue
+            cue = preceding[-1]
+            between = chunk[cue.end() : match.start()]
+            if _AVOID_BREAK_RE.search(between) or len(between.split()) > 6:
+                continue
+            avoided_keys.add(priority)
+            if priority in actual_tags:
+                terms.append(priority)
+            else:
+                mapped, _ = map_topics_to_catalog([priority])
+                terms.extend(tag for tag in mapped if tag in actual_tags)
+    return _unique(terms), avoided_keys
+
+
+def normalize_avoid_terms(raw_terms: list[str]) -> tuple[list[str], list[str]]:
+    """Normalize avoid labels to catalog terms where possible."""
+    actual_tags = set(catalog_tags())
+    actual_categories = {category.lower(): category.lower() for category in catalog_categories()}
+    normalized: list[str] = []
+    unmapped: list[str] = []
+    for raw in raw_terms:
+        term = " ".join(str(raw).lower().split())
+        term = re.sub(
+            r"^(?:(?:no|avoid|without|skip|exclude|remove|drop)\s+"
+            r"|(?:the|any|all|some|more)\s+)+",
+            "",
+            term,
+        )
+        term = re.sub(r"\s+(?:creators?|content|videos?|posts?|channels?)$", "", term)
+        if not term:
+            continue
+        if term in actual_tags:
+            normalized.append(term)
+        elif term in actual_categories:
+            normalized.append(actual_categories[term])
+        else:
+            matched_priority = next(
+                (
+                    priority
+                    for priority, synonyms in PRIORITY_KEYWORDS.items()
+                    if keyword_matches(priority, term)
+                    or any(keyword_matches(synonym, term) for synonym in synonyms)
+                ),
+                None,
+            )
+            if matched_priority and matched_priority in actual_tags:
+                normalized.append(matched_priority)
+            else:
+                mapped, _ = map_topics_to_catalog([term])
+                if mapped:
+                    normalized.extend(mapped)
+                else:
+                    unmapped.append(str(raw))
+    return _unique(normalized), unmapped
+
+
+def creator_matches_avoid(creator: dict, avoid_terms: list[str]) -> bool:
+    """Return whether a creator's category/tags match any avoid term."""
+    if not avoid_terms:
+        return False
+    category = str(creator.get("category_name", "")).lower()
+    tags = [str(tag).lower() for tag in creator.get("tags", [])]
+    haystack = " ".join([category, *tags])
+    for raw_term in avoid_terms:
+        term = str(raw_term).lower().strip()
+        if not term:
+            continue
+        if term == category or term in tags:
+            return True
+        synonyms = PRIORITY_KEYWORDS.get(term, [term])
+        if any(keyword_matches(synonym, haystack) for synonym in synonyms):
+            return True
+        if keyword_matches(term, haystack):
+            return True
+    return False
 
 
 def extract_creator_directives(
@@ -215,30 +660,447 @@ def extract_creator_directives(
     return excluded, included, warnings
 
 
+def infer_product_audience(sentence: str) -> tuple[str, str]:
+    product = ""
+    audience = ""
+    launch = _LAUNCH_PRODUCT_AUDIENCE_RE.search(sentence)
+    if launch:
+        product = " ".join(launch.group("product").split()).strip()
+        audience = " ".join(launch.group("audience").split()).strip()
+    if not product:
+        plan = _PLAN_PRODUCT_RE.search(sentence)
+        if plan:
+            product = " ".join(plan.group("product").split()).strip()
+    if not audience:
+        match = _AUDIENCE_RE.search(sentence)
+        if match:
+            audience = " ".join(match.group("audience").split()).strip()
+    return product, audience
+
+
+def infer_goal_metric(sentence: str) -> str:
+    lowered = sentence.lower()
+    conversion_re = r"\b(?:conversions?|sales|signups?|sign-ups?|installs?|downloads?|roi)\b"
+    if re.search(conversion_re, lowered):
+        return "conversions"
+    if re.search(r"\b(?:engagement|likes?|comments?|shares?)\b", lowered):
+        return "engagement"
+    if re.search(r"\b(?:awareness|reach|visibility|impressions?)\b", lowered):
+        return "awareness"
+    return "views"
+
+
+def extract_allow_terms(sentence: str) -> list[str]:
+    """Extract terms from an undo instruction such as 'Allow gaming creators again'."""
+    terms: list[str] = []
+    for chunk in re.split(r"[.!?;]+", sentence):
+        for cue in _ALLOW_CUE_RE.finditer(chunk):
+            target = chunk[cue.end() :]
+            target = re.split(r"\b(?:again|back)\b", target, maxsplit=1, flags=re.I)[0]
+            if CREATOR_ID_RE.search(target):
+                continue
+            target = " ".join(target.split())
+            if not target:
+                continue
+            normalized, _ = normalize_avoid_terms([target])
+            terms.extend(normalized)
+    return _unique(terms)
+
+
+def extract_add_category_terms(sentence: str) -> tuple[list[str], list[str]]:
+    """Extract category/topic additions from requests like 'Add more tech creators'."""
+    if not _ADD_CATEGORY_CUE_RE.search(sentence):
+        return [], []
+    priorities = [priority for priority in extract_priorities(sentence) if priority != "trust"]
+    if not priorities:
+        return [], []
+    categories, _ = map_categories_to_catalog(priorities)
+    return _unique(categories), _unique(priorities)
+
+
+def _finalize_interpretation(
+    interpretation: MessageInterpretation, sentence: str
+) -> MessageInterpretation:
+    """Apply safety rules that must hold regardless of whether Gemini or rules parsed it."""
+    updated = interpretation.model_copy(deep=True)
+    negated_terms = extract_negated_remove_terms(sentence)
+    if negated_terms:
+        targets = {term.lower() for term in normalize_avoid_terms(negated_terms)[0]}
+        kept_avoid: list[str] = []
+        removed_any = False
+        for raw in updated.avoid_add:
+            normalized, _ = normalize_avoid_terms([raw])
+            if normalized and any(term.lower() in targets for term in normalized):
+                removed_any = True
+                continue
+            kept_avoid.append(raw)
+        if removed_any:
+            updated.avoid_add = kept_avoid
+            updated.notes = _dedupe_limited(
+                [*updated.notes, "Removal was negated by the manager; no category was removed."],
+                8,
+            )
+        if updated.action == "exclude_categories" and not updated.avoid_add:
+            updated.action = "no_change"
+            updated.notes = _dedupe_limited(
+                [*updated.notes, "Removal was negated by the manager; no category was removed."],
+                8,
+            )
+
+    trust_added = any(_is_trust_priority(priority) for priority in updated.priorities_add)
+    trust_removed = any(_is_trust_priority(priority) for priority in updated.priorities_remove)
+    if trust_added or trust_removed:
+        updated.priorities_add = [
+            priority for priority in updated.priorities_add if not _is_trust_priority(priority)
+        ]
+        updated.priorities_remove = [
+            priority for priority in updated.priorities_remove if not _is_trust_priority(priority)
+        ]
+        updated.notes = _dedupe_limited([*updated.notes, _TRUST_NOTE], 8)
+        if trust_added:
+            updated.priorities_remove = []
+            other_change_fields = bool(
+                updated.budget_inr is not None
+                or updated.budget_delta_inr is not None
+                or updated.avoid_add
+                or updated.avoid_remove
+                or updated.creator_categories_add
+                or updated.topics_add
+                or updated.include_creator_ids
+                or updated.exclude_creator_ids
+                or updated.product.strip()
+                or updated.audience.strip()
+                or updated.goal_metric.strip()
+                or updated.topics is not None
+                or updated.creator_categories is not None
+            )
+            if not other_change_fields and not updated.priorities_add:
+                updated.action = "explain_limitation"
+
+    relative_delta = extract_relative_budget_delta(sentence)
+    if relative_delta is not None and updated.action in _CHANGE_ACTIONS:
+        updated.budget_delta_inr = float(relative_delta)
+        updated.budget_inr = None
+
+    if _QUESTION_OPEN_RE.match(sentence) and updated.action in _CHANGE_ACTIONS:
+        updated = MessageInterpretation(action="ask_question", notes=list(updated.notes))
+    return updated
+
+
+def deterministic_interpret_message(sentence: str) -> MessageInterpretation:
+    """Keyword-and-rule fallback used only when Gemini is unavailable or fails."""
+    cleaned = " ".join(str(sentence).strip().split())
+    result = MessageInterpretation(action="ask_question")
+    if not cleaned:
+        return result
+
+    budget = extract_budget(cleaned)
+    budget_delta = extract_relative_budget_delta(cleaned)
+    budget_change = budget is not None or budget_delta is not None
+    hypothetical = budget is not None and bool(_HYPOTHETICAL_BUDGET_RE.search(cleaned))
+    if hypothetical:
+        result.action = "hypothetical_budget"
+        result.budget_inr = float(budget)
+        result.notes = ["Hypothetical budget only; the saved plan is not changed."]
+        return result
+
+    negated_terms = extract_negated_remove_terms(cleaned)
+    avoid_terms, avoided_keys = extract_avoid_terms(cleaned)
+    allow_terms = extract_allow_terms(cleaned)
+    excluded_ids, included_ids, _ = extract_creator_directives(cleaned)
+    excluded_ids = [cid.upper() for cid in excluded_ids]
+    included_ids = [cid.upper() for cid in included_ids]
+    add_categories, add_priorities = (
+        ([], []) if (excluded_ids or included_ids) else extract_add_category_terms(cleaned)
+    )
+    preferred, discouraged = extract_priority_comparison(cleaned)
+    priority_cue = bool(_PRIORITY_CUE_RE.search(cleaned))
+    found_priorities = [
+        priority
+        for priority in extract_priorities(cleaned)
+        if priority not in avoided_keys and priority not in discouraged
+    ]
+    if preferred:
+        found_priorities = [
+            *preferred,
+            *[priority for priority in found_priorities if priority not in preferred],
+        ]
+    ask_budget = not budget_change and bool(_ASK_FOR_BUDGET_RE.search(cleaned))
+    approval_word = bool(_APPROVAL_WORD_RE.search(cleaned))
+    not_ready = bool(_NOT_READY_APPROVAL_RE.search(cleaned))
+    trust_requested = bool(_TRUST_WORD_RE.search(cleaned)) and (
+        priority_cue
+        or bool(preferred)
+        or bool(
+            re.search(
+                r"\bmore\b.{0,20}\btrust\b|\btrust\b.{0,20}\b(?:than|over|instead)\b",
+                cleaned,
+                re.I,
+            )
+        )
+    )
+    concrete_fields = any(
+        [
+            budget_change,
+            bool(avoid_terms),
+            bool(allow_terms),
+            bool(excluded_ids),
+            bool(included_ids),
+            bool(add_categories),
+        ]
+    )
+
+    if allow_terms and not excluded_ids and not included_ids:
+        result.action = "allow_categories"
+        result.avoid_remove = allow_terms
+    elif avoid_terms:
+        result.action = "exclude_categories"
+    elif add_categories and not excluded_ids and not included_ids and not budget_change:
+        result.action = "add_categories"
+    elif excluded_ids or included_ids:
+        result.action = "update_brief"
+    elif budget_change:
+        result.action = "change_budget"
+    elif ask_budget:
+        result.action = "ask_for_budget"
+    elif trust_requested and not concrete_fields:
+        non_trust_preferred = [p for p in preferred if p != "trust"]
+        non_trust_found = [p for p in found_priorities if p != "trust"]
+        if not non_trust_preferred and not non_trust_found:
+            result.action = "explain_limitation"
+            result.notes = [_TRUST_NOTE]
+            return result
+    elif not_ready:
+        result.action = "not_ready_to_approve"
+    elif preferred or (priority_cue and found_priorities):
+        result.action = "change_priorities"
+    elif approval_word:
+        result.action = "approval_mention"
+    elif negated_terms and not concrete_fields:
+        result.action = "no_change"
+        result.notes = ["Removal was negated by the manager; no category was removed."]
+    else:
+        return _finalize_interpretation(result, cleaned)
+
+    if result.action in ("not_ready_to_approve", "approval_mention"):
+        return _finalize_interpretation(result, cleaned)
+
+    if budget_delta is not None:
+        result.budget_delta_inr = float(budget_delta)
+    elif budget is not None:
+        result.budget_inr = float(budget)
+    if avoid_terms:
+        result.avoid_add = avoid_terms
+    if allow_terms:
+        result.avoid_remove = allow_terms
+    if excluded_ids:
+        result.exclude_creator_ids = excluded_ids
+    if included_ids:
+        result.include_creator_ids = included_ids
+    if add_categories:
+        result.creator_categories_add = add_categories
+        result.priorities_add = list(add_priorities)
+    if trust_requested:
+        result.notes = _dedupe_limited([*result.notes, _TRUST_NOTE])
+    if (
+        result.action
+        not in (
+            "add_categories",
+            "no_change",
+            "ask_question",
+        )
+        and not allow_terms
+    ):
+        additions = list(result.priorities_add)
+        if preferred or priority_cue or found_priorities:
+            for priority in found_priorities:
+                if priority not in additions:
+                    additions.append(priority)
+        result.priorities_add = _unique(additions)
+        if discouraged:
+            result.priorities_remove = _unique([*result.priorities_remove, *discouraged])
+    return _finalize_interpretation(result, cleaned)
+
+
+def interpret_message(
+    sentence: str,
+    current_brief: CampaignBrief | None = None,
+) -> tuple[MessageInterpretation, Literal["ai", "fallback"]]:
+    """Understand a chat message with Gemini first, falling back to keyword rules."""
+    cleaned = " ".join(str(sentence).strip().split())
+    ai = llm.llm_interpret_message(cleaned, current_brief=current_brief)
+    if ai is not None:
+        if ai.avoid_add:
+            ai.avoid_add = _dedupe_limited(ai.avoid_add)
+        if ai.avoid_remove:
+            ai.avoid_remove = _dedupe_limited(ai.avoid_remove)
+        return _finalize_interpretation(ai, cleaned), "ai"
+    return deterministic_interpret_message(cleaned), "fallback"
+
+
+def classify_message(sentence: str) -> Literal["change_plan", "answer_question", "ask_to_approve"]:
+    """Route a refinement message using Gemini interpretation with keyword fallback."""
+    interpretation, _ = interpret_message(sentence)
+    if interpretation.action in ("approval_mention", "not_ready_to_approve"):
+        return "ask_to_approve"
+    if interpretation.action in _CHANGE_ACTIONS:
+        return "change_plan"
+    return "answer_question"
+
+
+def _dedupe_limited(items: list[str], limit: int = 12) -> list[str]:
+    return _unique([" ".join(str(item).split()) for item in items if str(item).strip()])[:limit]
+
+
+def _fallback_brief(
+    sentence: str,
+    budget: float,
+    excluded: list[str],
+    included: list[str],
+    warnings: list[str],
+) -> tuple[CampaignBrief, list[str], set[str]]:
+    avoid_terms, avoided_keys = extract_avoid_terms(sentence)
+    preferred, discouraged = extract_priority_comparison(sentence)
+    priorities = [p for p in extract_priorities(sentence) if p not in avoided_keys]
+    if preferred:
+        priorities = [p for p in priorities if p not in discouraged]
+        priorities.extend(preferred)
+    topics, _ = map_topics_to_catalog(priorities)
+    categories = _categories_for_tags(topics)
+    product, audience = infer_product_audience(sentence)
+    goal_metric = infer_goal_metric(sentence)
+    assumptions = list(warnings)
+    if goal_metric != "views":
+        assumptions.append(
+            f"Requested goal metric '{goal_metric}' is captured for context; the optimiser "
+            "ranks creators by predicted approximate day-7 views."
+        )
+    brief = CampaignBrief(
+        product=product,
+        audience=audience,
+        goal_metric=goal_metric,
+        budget_inr=float(budget),
+        topics=topics,
+        creator_categories=categories,
+        things_to_avoid=avoid_terms,
+        include_creators=list(included),
+        exclude_creators=list(excluded),
+        assumptions=_dedupe_limited(assumptions),
+    )
+    return brief, _unique(avoid_terms), avoided_keys
+
+
+def _merge_llm_initial(
+    raw: CampaignBrief,
+    fallback: CampaignBrief,
+    fallback_priorities: list[str],
+    warnings: list[str],
+    explicit_budget: float | None,
+    accepted_budget: float | None,
+    excluded: list[str],
+    included: list[str],
+) -> tuple[CampaignBrief, list[str], list[str], list[str], list[str]]:
+    normalized, notes = _ensure_catalog_values(raw)
+    brief = fallback.model_copy(deep=True)
+    if normalized.product.strip():
+        brief.product = normalized.product.strip()
+    if normalized.audience.strip():
+        brief.audience = normalized.audience.strip()
+    if normalized.goal_metric.strip():
+        brief.goal_metric = normalized.goal_metric.strip()
+    brief.budget_inr = float(
+        explicit_budget
+        if explicit_budget is not None
+        else accepted_budget
+        if accepted_budget is not None
+        else fallback.budget_inr
+    )
+    raw_topics = [topic for topic in raw.topics if str(topic).strip()]
+    if normalized.topics:
+        brief.topics = normalized.topics
+    elif raw_topics:
+        notes.append("AI topic(s) could not be mapped to catalog tags; kept fallback topics.")
+    raw_categories = [category for category in raw.creator_categories if str(category).strip()]
+    if normalized.creator_categories:
+        brief.creator_categories = normalized.creator_categories
+    elif raw_categories:
+        notes.append("AI category value(s) could not be mapped; kept fallback categories.")
+    if not brief.creator_categories:
+        brief.creator_categories = fallback.creator_categories
+    if not brief.topics:
+        brief.topics = fallback.topics
+
+    avoid_terms, unmapped_avoid = normalize_avoid_terms(raw.things_to_avoid)
+    notes.extend(
+        (
+            f"Ignored unmapped avoid value: {item}"
+            if len(str(item)) <= 40
+            else "Ignored unmapped avoid."
+        )
+        for item in unmapped_avoid
+    )
+    brief.things_to_avoid = _unique([*brief.things_to_avoid, *avoid_terms])
+
+    known_ids = {str(creator["id"]).upper() for creator in list_creators()}
+    det_excluded = list(excluded)
+    det_included = list(included)
+    new_excluded = list(det_excluded)
+    new_included = list(det_included)
+    for creator_id in raw.exclude_creators:
+        cid = str(creator_id).strip().upper()
+        if cid not in known_ids:
+            notes.append("Ignored an unrecognized creator ID from the AI brief.")
+            continue
+        if cid not in new_excluded:
+            new_excluded.append(cid)
+        if cid in new_included and cid not in det_included:
+            new_included.remove(cid)
+    for creator_id in raw.include_creators:
+        cid = str(creator_id).strip().upper()
+        if cid not in known_ids:
+            notes.append("Ignored an unrecognized creator ID from the AI brief.")
+            continue
+        if cid not in new_included:
+            new_included.append(cid)
+        if cid in new_excluded and cid not in det_excluded:
+            new_excluded.remove(cid)
+    for cid in det_excluded:
+        if cid in new_included:
+            new_included.remove(cid)
+    for cid in det_included:
+        if cid in new_excluded:
+            new_excluded.remove(cid)
+    brief.exclude_creators = new_excluded
+    brief.include_creators = new_included
+    brief.assumptions = _dedupe_limited(
+        [*brief.assumptions, *normalized.assumptions, *notes, *warnings]
+    )
+
+    priorities = list(fallback_priorities)
+    avoided_terms = set(brief.things_to_avoid)
+    for topic in brief.topics:
+        if topic not in avoided_terms and topic not in priorities:
+            priorities.append(topic)
+    return brief, priorities, notes, new_excluded, new_included
+
+
 def parse_initial_sentence(sentence: str) -> ParsedIntent:
     cleaned = " ".join(sentence.strip().split())
     warnings: list[str] = []
-    parse_method = "deterministic_fallback"
-    budget = extract_budget(cleaned)
-    priorities = extract_priorities(cleaned)
-    goal = cleaned
+    explicit_budget = extract_budget(cleaned)
     excluded, included, cue_warnings = extract_creator_directives(cleaned)
     warnings.extend(cue_warnings)
+    lowered = cleaned.lower()
+    if "instagram" in lowered or "tiktok" in lowered:
+        warnings.append("Only YouTube is supported in this prototype; platform set to YouTube.")
 
-    llm_data = llm.llm_parse_intent(cleaned)
-    if llm_data:
-        if budget is None and isinstance(llm_data.get("budget_inr"), (int, float)):
-            if float(llm_data["budget_inr"]) > 0:
-                budget = float(llm_data["budget_inr"])
-        if not priorities:
-            llm_priorities = llm_data.get("priorities")
-            if isinstance(llm_priorities, list):
-                priorities = [str(p).lower().strip() for p in llm_priorities if str(p).strip()][:6]
-        if isinstance(llm_data.get("goal"), str) and llm_data["goal"].strip():
-            goal = llm_data["goal"].strip()
-        if llm_data and (budget is not None or priorities or goal):
-            parse_method = "llm_with_deterministic_fallback"
+    llm_raw = llm.llm_parse_brief(cleaned)
+    llm_budget = None
+    if llm_raw is not None and llm_raw.budget_inr is not None and llm_raw.budget_inr > 0:
+        if explicit_budget is not None or _BUDGET_CUE_RE.search(cleaned):
+            llm_budget = float(llm_raw.budget_inr)
 
+    budget = explicit_budget if explicit_budget is not None else llm_budget
     if budget is None:
         budget = DEMO_BUDGET_INR
         warnings.append(
@@ -248,76 +1110,350 @@ def parse_initial_sentence(sentence: str) -> ParsedIntent:
     if budget <= 0:
         warnings.append("Parsed budget was non-positive; fell back to default ₹10,00,000.")
         budget = DEMO_BUDGET_INR
-    lowered = cleaned.lower()
-    if "instagram" in lowered or "tiktok" in lowered:
-        warnings.append("Only YouTube is supported in this prototype; platform set to YouTube.")
+
+    fallback_brief, _, avoided_keys = _fallback_brief(
+        cleaned, float(budget), excluded, included, warnings
+    )
+    fallback_priorities = [
+        priority for priority in extract_priorities(cleaned) if priority not in avoided_keys
+    ]
+    preferred, discouraged = extract_priority_comparison(cleaned)
+    if preferred:
+        fallback_priorities = [p for p in fallback_priorities if p not in discouraged]
+        for priority in preferred:
+            if priority not in fallback_priorities:
+                fallback_priorities.append(priority)
+
+    brief = fallback_brief
+    priorities = list(fallback_priorities)
+    brief_source: Literal["ai", "fallback"] = "fallback"
+    parse_method = "deterministic_fallback"
+    if llm_raw is not None:
+        brief, priorities, _, excluded, included = _merge_llm_initial(
+            llm_raw,
+            fallback_brief,
+            fallback_priorities,
+            warnings,
+            explicit_budget,
+            llm_budget,
+            excluded,
+            included,
+        )
+        brief_source = "ai"
+        parse_method = "llm_structured"
+    else:
+        brief.assumptions = _dedupe_limited(
+            [
+                *brief.assumptions,
+                "Deterministic fallback used; AI structured parsing was unavailable.",
+            ]
+        )
+    brief.budget_inr = float(budget)
+    brief.exclude_creators = list(excluded)
+    brief.include_creators = list(included)
+    brief.things_to_avoid = _unique(brief.things_to_avoid)
+    brief.topics, _ = map_topics_to_catalog(brief.topics)
+    brief.creator_categories = _unique(
+        [*brief.creator_categories, *_categories_for_tags(brief.topics)]
+    )
 
     return ParsedIntent(
         original_sentence=cleaned,
-        goal=goal,
+        goal=cleaned,
         budget_inr=float(budget),
         platform="YouTube",
-        priorities=priorities,
-        excluded_creators=excluded,
-        included_creators=included,
+        priorities=_unique(priorities),
+        excluded_creators=list(excluded),
+        included_creators=list(included),
+        brief=brief,
+        brief_source=brief_source,
         parse_method=parse_method,
         warnings=warnings,
     )
 
 
-def apply_refinement(existing: ParsedIntent, sentence: str) -> tuple[ParsedIntent, list[str]]:
-    """Apply a plain-language refinement sentence to existing constraints."""
+def _merge_llm_refinement(
+    raw: CampaignBrief,
+    existing_brief: CampaignBrief,
+    budget_cue: bool,
+    deterministic_budget: float | None,
+    notes: list[str],
+) -> tuple[CampaignBrief, bool]:
+    normalized, mapping_notes = _ensure_catalog_values(raw)
+    notes.extend(mapping_notes)
+    brief = existing_brief.model_copy(deep=True)
+    used = False
+    if normalized.product.strip() and normalized.product.strip() != brief.product:
+        brief.product = normalized.product.strip()
+        used = True
+    if normalized.audience.strip() and normalized.audience.strip() != brief.audience:
+        brief.audience = normalized.audience.strip()
+        used = True
+    if normalized.goal_metric.strip() and normalized.goal_metric.strip() != brief.goal_metric:
+        brief.goal_metric = normalized.goal_metric.strip()
+        used = True
+    if (
+        budget_cue
+        and deterministic_budget is None
+        and normalized.budget_inr is not None
+        and normalized.budget_inr > 0
+    ):
+        brief.budget_inr = float(normalized.budget_inr)
+        used = True
+    raw_topics = [topic for topic in raw.topics if str(topic).strip()]
+    if normalized.topics and normalized.topics != brief.topics:
+        brief.topics = normalized.topics
+        used = True
+    elif raw_topics and not normalized.topics:
+        notes.append("AI topic(s) could not be mapped to catalog tags; kept current topics.")
+    raw_categories = [category for category in raw.creator_categories if str(category).strip()]
+    if normalized.creator_categories and normalized.creator_categories != brief.creator_categories:
+        brief.creator_categories = normalized.creator_categories
+        used = True
+    elif raw_categories and not normalized.creator_categories:
+        notes.append("AI category value(s) could not be mapped; kept current categories.")
+    avoid_terms, unmapped_avoid = normalize_avoid_terms(raw.things_to_avoid)
+    for item in unmapped_avoid:
+        notes.append(f"Ignored unmapped avoid value: {item}" if len(str(item)) <= 40 else "")
+    notes[:] = [note for note in notes if note]
+    combined_avoid = _unique([*brief.things_to_avoid, *avoid_terms])
+    if combined_avoid != brief.things_to_avoid:
+        brief.things_to_avoid = combined_avoid
+        used = True
+    assumptions = _dedupe_limited([*brief.assumptions, *normalized.assumptions])
+    if assumptions != brief.assumptions:
+        brief.assumptions = assumptions
+        used = True
+    known_ids = {str(creator["id"]).upper() for creator in list_creators()}
+    for creator_id in raw.exclude_creators:
+        cid = str(creator_id).strip().upper()
+        if cid not in known_ids:
+            notes.append("Ignored an unrecognized creator ID from the AI brief.")
+            continue
+        if cid not in brief.exclude_creators:
+            brief.exclude_creators.append(cid)
+            used = True
+        if cid in brief.include_creators:
+            brief.include_creators.remove(cid)
+    for creator_id in raw.include_creators:
+        cid = str(creator_id).strip().upper()
+        if cid not in known_ids:
+            notes.append("Ignored an unrecognized creator ID from the AI brief.")
+            continue
+        if cid not in brief.include_creators:
+            brief.include_creators.append(cid)
+            used = True
+        if cid in brief.exclude_creators:
+            brief.exclude_creators.remove(cid)
+    return brief, used
+
+
+def apply_refinement(
+    existing: ParsedIntent,
+    sentence: str,
+    interpretation: MessageInterpretation | None = None,
+    interpretation_source: Literal["ai", "fallback"] | None = None,
+) -> tuple[ParsedIntent, list[str]]:
+    """Apply an interpreted plain-language change to existing constraints."""
     cleaned = " ".join(sentence.strip().split())
+    if interpretation is None:
+        interpretation, interpretation_source = interpret_message(cleaned, existing.brief)
+    source: Literal["ai", "fallback"] = interpretation_source or "fallback"
     updated = existing.model_copy(deep=True)
     updated.original_sentence = cleaned
     changes: list[str] = []
     warnings: list[str] = list(updated.warnings)
+    brief_before, _ = _ensure_catalog_values(existing.brief.model_copy(deep=True))
+    brief_before_preferred = list(existing.preferred_categories)
+    notes: list[str] = list(interpretation.notes)
 
-    budget = extract_budget(cleaned)
-    budget_cue = bool(_BUDGET_CUE_RE.search(cleaned))
-    if budget is not None and budget_cue:
-        if budget <= 0:
+    if interpretation.budget_delta_inr is not None:
+        delta = float(interpretation.budget_delta_inr)
+        new_budget = float(existing.budget_inr) + delta
+        if new_budget <= 0:
             raise ValueError("Budget must be greater than zero.")
-        updated.budget_inr = float(budget)
-        changes.append(f"Budget set to ₹{budget:,.0f}.")
+        updated.budget_inr = round(new_budget, 2)
+        updated.brief.budget_inr = updated.budget_inr
+        direction = "increased" if delta >= 0 else "decreased"
+        changes.append(f"Budget {direction} by ₹{abs(delta):,.0f} to ₹{updated.budget_inr:,.0f}.")
+    elif interpretation.budget_inr is not None:
+        if interpretation.budget_inr <= 0:
+            raise ValueError("Budget must be greater than zero.")
+        updated.budget_inr = float(interpretation.budget_inr)
+        updated.brief.budget_inr = float(interpretation.budget_inr)
+        changes.append(f"Budget set to ₹{updated.budget_inr:,.0f}.")
 
-    priority_cue = bool(_PRIORITY_CUE_RE.search(cleaned))
-    has_priority_keyword = any(
-        keyword_matches(synonym, cleaned)
-        for synonyms in PRIORITY_KEYWORDS.values()
-        for synonym in synonyms
+    if interpretation.product.strip():
+        updated.brief.product = interpretation.product.strip()
+    if interpretation.audience.strip():
+        updated.brief.audience = interpretation.audience.strip()
+    if interpretation.goal_metric.strip():
+        updated.brief.goal_metric = interpretation.goal_metric.strip()
+
+    if interpretation.topics is not None:
+        mapped_topics, unmapped_topics = map_topics_to_catalog(interpretation.topics)
+        if mapped_topics:
+            updated.brief.topics = mapped_topics
+        if unmapped_topics:
+            notes.append("Ignored unmapped topic(s) not present in the creator catalog.")
+
+    if interpretation.creator_categories is not None:
+        mapped_categories, unmapped_categories = map_categories_to_catalog(
+            interpretation.creator_categories, mapped_tags=updated.brief.topics
+        )
+        if mapped_categories:
+            updated.brief.creator_categories = mapped_categories
+        if unmapped_categories:
+            notes.append("Ignored unmapped creator category value(s) not present in catalog.")
+
+    add_avoid, unmapped_avoid = normalize_avoid_terms(interpretation.avoid_add)
+    for item in unmapped_avoid:
+        notes.append(
+            f"Ignored unmapped avoid value: {item}"
+            if len(str(item)) <= 40
+            else "Ignored unmapped avoid value."
+        )
+    for term in add_avoid:
+        if term not in updated.brief.things_to_avoid:
+            updated.brief.things_to_avoid.append(term)
+            changes.append(f"Avoiding {term}.")
+
+    remove_avoid, _ = normalize_avoid_terms(interpretation.avoid_remove)
+    for term in remove_avoid:
+        existing_terms = [
+            item for item in updated.brief.things_to_avoid if item.lower() == term.lower()
+        ]
+        if existing_terms:
+            updated.brief.things_to_avoid = [
+                item for item in updated.brief.things_to_avoid if item.lower() != term.lower()
+            ]
+            changes.append(f"Allowing {term} creators again (removed avoid constraint).")
+
+    known_ids = {str(creator["id"]).upper() for creator in list_creators()}
+    for creator_id in interpretation.exclude_creator_ids:
+        cid = str(creator_id).strip().upper()
+        if cid not in known_ids:
+            notes.append("Ignored an unrecognized creator ID.")
+            continue
+        if cid not in updated.excluded_creators:
+            updated.excluded_creators.append(cid)
+            changes.append(f"Excluded {cid}.")
+        if cid in updated.included_creators:
+            updated.included_creators.remove(cid)
+            changes.append(f"Removed {cid} from mandatory inclusions.")
+    for creator_id in interpretation.include_creator_ids:
+        cid = str(creator_id).strip().upper()
+        if cid not in known_ids:
+            notes.append("Ignored an unrecognized creator ID.")
+            continue
+        if cid not in updated.included_creators:
+            updated.included_creators.append(cid)
+            changes.append(f"Included {cid}.")
+        if cid in updated.excluded_creators:
+            updated.excluded_creators.remove(cid)
+            changes.append(f"Removed {cid} from exclusions.")
+
+    raw_priorities_add = [
+        " ".join(str(priority).strip().lower().split())
+        for priority in interpretation.priorities_add
+        if str(priority).strip()
+    ]
+    raw_priorities_remove = [
+        " ".join(str(priority).strip().lower().split())
+        for priority in interpretation.priorities_remove
+        if str(priority).strip()
+    ]
+    if any(_is_trust_priority(priority) for priority in raw_priorities_add + raw_priorities_remove):
+        notes.append(_TRUST_NOTE)
+    priorities_add = [
+        priority for priority in raw_priorities_add if not _is_trust_priority(priority)
+    ]
+    priorities_remove = [
+        priority for priority in raw_priorities_remove if not _is_trust_priority(priority)
+    ]
+    raw_categories = interpretation.creator_categories_add
+    if raw_categories:
+        mapped_categories, unmapped_categories = map_categories_to_catalog(raw_categories)
+        for item in unmapped_categories:
+            notes.append(
+                f"Ignored unmapped creator category value: {item}"
+                if len(str(item)) <= 40
+                else "Ignored unmapped creator category value."
+            )
+        for category in mapped_categories:
+            if category not in updated.preferred_categories:
+                updated.preferred_categories.append(category)
+            if category not in updated.brief.creator_categories:
+                updated.brief.creator_categories.append(category)
+            for priority in extract_priorities(category):
+                if priority not in priorities_add:
+                    priorities_add.append(priority)
+    for raw_topic in interpretation.topics_add:
+        mapped_tags, _ = map_topics_to_catalog([raw_topic])
+        for tag in mapped_tags:
+            if tag not in updated.brief.topics:
+                updated.brief.topics.append(tag)
+                changes.append(f"Topic added: {tag}.")
+    for priority in _unique(priorities_add):
+        if priority not in updated.priorities:
+            updated.priorities.append(priority)
+            changes.append(f"Priorities updated: added {priority}.")
+    for priority in _unique(priorities_remove):
+        if priority in updated.priorities:
+            updated.priorities.remove(priority)
+            changes.append(f"Priorities updated: removed {priority}.")
+
+    for note in notes:
+        if note and note not in updated.brief.assumptions:
+            updated.brief.assumptions = _dedupe_limited([*updated.brief.assumptions, note])
+
+    updated.brief.budget_inr = float(updated.budget_inr)
+    updated.brief.exclude_creators = list(updated.excluded_creators)
+    updated.brief.include_creators = list(updated.included_creators)
+    updated.brief.things_to_avoid = _unique(updated.brief.things_to_avoid)
+    updated.brief.topics, _ = map_topics_to_catalog(updated.brief.topics)
+    mapped_existing_categories, _ = map_categories_to_catalog(updated.brief.creator_categories)
+    updated.brief.creator_categories = _unique(
+        [*mapped_existing_categories, *_categories_for_tags(updated.brief.topics)]
     )
-    if priority_cue or has_priority_keyword:
-        found = extract_priorities(cleaned)
-        # Avoid accidental priority matches from the word "budget" in "Reduce budget to 6 lakh".
-        if priority_cue or found:
-            for item in found:
-                if item not in updated.priorities:
-                    updated.priorities.append(item)
-            if found:
-                changes.append(f"Priorities updated: {', '.join(found)}.")
+    updated.preferred_categories = _unique(updated.preferred_categories)
 
-    excluded, included, cue_warnings = extract_creator_directives(cleaned)
-    warnings.extend(cue_warnings)
-    for creator_id in excluded:
-        if creator_id not in updated.excluded_creators:
-            updated.excluded_creators.append(creator_id)
-            changes.append(f"Excluded {creator_id}.")
-        if creator_id in updated.included_creators:
-            updated.included_creators.remove(creator_id)
-            changes.append(f"Removed {creator_id} from mandatory inclusions.")
-    for creator_id in included:
-        if creator_id not in updated.included_creators:
-            updated.included_creators.append(creator_id)
-            changes.append(f"Included {creator_id}.")
-        if creator_id in updated.excluded_creators:
-            updated.excluded_creators.remove(creator_id)
-            changes.append(f"Removed {creator_id} from exclusions.")
+    if updated.brief.product != brief_before.product:
+        changes.append(f"Product updated to {updated.brief.product or 'not stated'}.")
+    if updated.brief.audience != brief_before.audience:
+        changes.append(f"Audience updated to {updated.brief.audience or 'not stated'}.")
+    if updated.brief.goal_metric != brief_before.goal_metric:
+        changes.append(f"Goal metric updated to {updated.brief.goal_metric}.")
+    if updated.brief.topics != brief_before.topics:
+        changes.append(f"Catalog topics updated: {', '.join(updated.brief.topics) or 'none'}.")
+    if updated.brief.creator_categories != brief_before.creator_categories:
+        changes.append(
+            f"Creator categories updated: {', '.join(updated.brief.creator_categories) or 'none'}."
+        )
+    if updated.preferred_categories != brief_before_preferred:
+        changes.append(
+            "Preferred creator categories updated: "
+            + (", ".join(updated.preferred_categories) or "none")
+            + "."
+        )
 
-    if not changes:
+    substantive = (
+        updated.budget_inr != existing.budget_inr
+        or updated.priorities != existing.priorities
+        or updated.preferred_categories != existing.preferred_categories
+        or updated.excluded_creators != existing.excluded_creators
+        or updated.included_creators != existing.included_creators
+        or updated.brief.model_dump(exclude={"assumptions"})
+        != brief_before.model_dump(exclude={"assumptions"})
+    )
+    if not substantive:
         raise ValueError(
             "Could not find a budget, priority, include or exclude instruction in that refinement."
         )
-    updated.parse_method = "deterministic_fallback"
+    changes = _unique(changes)
+    if not changes:
+        changes.append("Campaign brief updated.")
+    updated.brief_source = "ai" if source == "ai" else "fallback"
+    updated.parse_method = "llm_structured" if source == "ai" else "deterministic_fallback"
     updated.warnings = warnings
     return updated, changes
