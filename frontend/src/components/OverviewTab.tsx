@@ -337,12 +337,70 @@ export function OverviewTab({
           <SectionHeading
             eyebrow="Brief"
             icon={<FileCheck2 className="h-4 w-4" />}
-            title="Brief and constraints"
+            title="What I understood"
+            description="Edit any of this in plain language using the message box above; plan changes create a new revision."
+            actions={
+              <StatusTag tone={campaign.parsed.brief_source === 'ai' ? 'accent' : 'neutral'}>
+                {campaign.parsed.brief_source === 'ai'
+                  ? 'AI structured brief'
+                  : 'Deterministic fallback'}
+              </StatusTag>
+            }
           />
           <dl className="mt-4 space-y-4 text-sm">
-            <div>
-              <ConstraintLabel>Goal</ConstraintLabel>
-              <dd className="mt-1 leading-5 text-slate-700">{campaign.parsed.goal}</dd>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <ConstraintLabel>Product</ConstraintLabel>
+                <dd className="mt-1 leading-5 text-slate-700">
+                  {campaign.parsed.brief.product || 'Not stated'}
+                </dd>
+              </div>
+              <div>
+                <ConstraintLabel>Audience</ConstraintLabel>
+                <dd className="mt-1 leading-5 text-slate-700">
+                  {campaign.parsed.brief.audience || 'Not stated'}
+                </dd>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3 border-t border-slate-100 pt-3.5">
+              <div>
+                <ConstraintLabel>Goal metric</ConstraintLabel>
+                <dd className="mt-1 text-slate-700">{campaign.parsed.brief.goal_metric}</dd>
+              </div>
+              <div>
+                <ConstraintLabel>Budget</ConstraintLabel>
+                <dd className="mt-1 tabular-nums text-slate-700">
+                  {formatInr(campaign.parsed.brief.budget_inr ?? revision.budget_inr)}
+                </dd>
+              </div>
+            </div>
+            <div className="border-t border-slate-100 pt-3.5">
+              <ConstraintLabel>Catalog topics</ConstraintLabel>
+              <dd className="mt-1.5 flex flex-wrap gap-1.5">
+                {campaign.parsed.brief.topics.length > 0 ? (
+                  campaign.parsed.brief.topics.map((topic) => (
+                    <StatusTag key={topic} tone="accent">
+                      {topic}
+                    </StatusTag>
+                  ))
+                ) : (
+                  <span className="text-slate-500">None mapped</span>
+                )}
+              </dd>
+            </div>
+            <div className="border-t border-slate-100 pt-3.5">
+              <ConstraintLabel>Creator categories</ConstraintLabel>
+              <dd className="mt-1.5 flex flex-wrap gap-1.5">
+                {campaign.parsed.brief.creator_categories.length > 0 ? (
+                  campaign.parsed.brief.creator_categories.map((category) => (
+                    <StatusTag key={category} tone="neutral">
+                      {category}
+                    </StatusTag>
+                  ))
+                ) : (
+                  <span className="text-slate-500">No specific categories</span>
+                )}
+              </dd>
             </div>
             <div className="border-t border-slate-100 pt-3.5">
               <ConstraintLabel>Priorities</ConstraintLabel>
@@ -356,6 +414,14 @@ export function OverviewTab({
                 ) : (
                   <span className="text-slate-500">None specified</span>
                 )}
+              </dd>
+            </div>
+            <div className="border-t border-slate-100 pt-3.5">
+              <ConstraintLabel>Things to avoid</ConstraintLabel>
+              <dd className="mt-1 text-slate-700">
+                {campaign.parsed.brief.things_to_avoid.length > 0
+                  ? campaign.parsed.brief.things_to_avoid.join(', ')
+                  : 'None'}
               </dd>
             </div>
             <div className="grid grid-cols-2 gap-3 border-t border-slate-100 pt-3.5">
@@ -376,12 +442,16 @@ export function OverviewTab({
                 </dd>
               </div>
             </div>
-            <div className="border-t border-slate-100 pt-3.5">
-              <ConstraintLabel>Parsed via</ConstraintLabel>
-              <dd className="mt-1 text-slate-700">
-                {campaign.parsed.parse_method} · Platform {constraints.platform}
-              </dd>
-            </div>
+            {campaign.parsed.brief.assumptions.length > 0 && (
+              <div className="border-t border-slate-100 pt-3.5">
+                <ConstraintLabel>Assumptions</ConstraintLabel>
+                <ul className="mt-1 list-disc space-y-1 pl-4 text-xs leading-5 text-slate-600">
+                  {campaign.parsed.brief.assumptions.map((assumption) => (
+                    <li key={assumption}>{assumption}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {campaign.parsed.warnings.length > 0 && (
               <div className="border-t border-slate-100 pt-3.5">
                 <ConstraintLabel>Parser warnings</ConstraintLabel>
@@ -394,6 +464,12 @@ export function OverviewTab({
                 </dd>
               </div>
             )}
+            <div className="border-t border-slate-100 pt-3.5">
+              <ConstraintLabel>Source</ConstraintLabel>
+              <dd className="mt-1 text-slate-700">
+                {campaign.parsed.parse_method} · Platform {constraints.platform}
+              </dd>
+            </div>
           </dl>
         </Panel>
       </div>
