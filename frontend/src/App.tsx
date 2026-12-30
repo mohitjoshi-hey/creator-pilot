@@ -148,8 +148,11 @@ export default function App() {
                 followUp={campaign.follow_up_question}
               />
               <OverviewTab
+                key={campaign.current_revision.revision_id}
                 campaign={campaign}
                 onOpenCreators={() => handleSelectTab('creators')}
+                onRefine={handleRefine}
+                refining={loading}
               />
             </>
           ) : (
