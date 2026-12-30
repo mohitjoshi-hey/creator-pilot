@@ -54,6 +54,7 @@ def health() -> dict:
         "prediction_label": predictor.prediction_label,
         "pricing_label": PRICING_LABEL,
         "llm_available": llm.llm_available(),
+        "llm_model": llm.gemini_model(),
     }
 
 

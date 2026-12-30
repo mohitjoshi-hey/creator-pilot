@@ -8,16 +8,85 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 
+class CampaignBrief(BaseModel):
+    product: str = Field(default="", max_length=200)
+    audience: str = Field(default="", max_length=200)
+    goal_metric: str = Field(default="views", max_length=80)
+    budget_inr: float | None = Field(default=None, ge=0)
+    topics: list[str] = Field(default_factory=list, max_length=12)
+    creator_categories: list[str] = Field(default_factory=list, max_length=12)
+    things_to_avoid: list[str] = Field(default_factory=list, max_length=12)
+    include_creators: list[str] = Field(default_factory=list, max_length=20)
+    exclude_creators: list[str] = Field(default_factory=list, max_length=20)
+    assumptions: list[str] = Field(default_factory=list, max_length=12)
+
+
 class ParsedIntent(BaseModel):
     original_sentence: str
     goal: str = ""
     budget_inr: float = Field(ge=0)
     platform: str = "YouTube"
     priorities: list[str] = []
+    preferred_categories: list[str] = []
     excluded_creators: list[str] = []
     included_creators: list[str] = []
+    brief: CampaignBrief = Field(default_factory=CampaignBrief)
+    brief_source: Literal["ai", "fallback"] = "fallback"
     parse_method: str = "deterministic_fallback"
     warnings: list[str] = []
+
+
+MessageAction = Literal[
+    "change_budget",
+    "exclude_categories",
+    "allow_categories",
+    "change_priorities",
+    "add_categories",
+    "update_brief",
+    "ask_for_budget",
+    "hypothetical_budget",
+    "approval_mention",
+    "not_ready_to_approve",
+    "explain_limitation",
+    "ask_question",
+    "no_change",
+]
+
+
+class MessageInterpretation(BaseModel):
+    action: MessageAction = "ask_question"
+    budget_inr: float | None = Field(default=None, ge=0)
+    budget_delta_inr: float | None = Field(
+        default=None,
+        description=(
+            "Signed relative budget change stated by the manager. Negative means reduce/cut, "
+            "positive means increase/add. Python applies it to the current budget."
+        ),
+    )
+    avoid_add: list[str] = Field(default_factory=list, max_length=12)
+    avoid_remove: list[str] = Field(default_factory=list, max_length=12)
+    priorities_add: list[str] = Field(default_factory=list, max_length=12)
+    priorities_remove: list[str] = Field(default_factory=list, max_length=12)
+    topics_add: list[str] = Field(default_factory=list, max_length=12)
+    creator_categories_add: list[str] = Field(default_factory=list, max_length=12)
+    include_creator_ids: list[str] = Field(default_factory=list, max_length=20)
+    exclude_creator_ids: list[str] = Field(default_factory=list, max_length=20)
+    product: str = Field(default="", max_length=200)
+    audience: str = Field(default="", max_length=200)
+    goal_metric: str = Field(default="", max_length=80)
+    topics: list[str] | None = Field(default=None, max_length=12)
+    creator_categories: list[str] | None = Field(default=None, max_length=12)
+    notes: list[str] = Field(default_factory=list, max_length=8)
+
+
+class AssistantResponse(BaseModel):
+    route: Literal["change_plan", "answer_question", "ask_to_approve"]
+    message: str
+    source: Literal["ai", "fallback"] = "fallback"
+    understanding_source: Literal["ai", "fallback"] = "fallback"
+    question: str = ""
+    changed: list[str] = []
+    approved: bool = False
 
 
 class FeatureContribution(BaseModel):
@@ -143,6 +212,8 @@ class PlanConstraints(BaseModel):
     priorities: list[str]
     excluded_creators: list[str]
     included_creators: list[str]
+    things_to_avoid: list[str] = []
+    preferred_categories: list[str] = []
 
 
 class PlanRevision(BaseModel):
@@ -200,6 +271,8 @@ class CampaignOut(BaseModel):
     agents: AgentReports
     parsed: ParsedIntent
     approval_message: str | None = None
+    assistant_response: AssistantResponse | None = None
+    follow_up_question: str | None = None
 
 
 class CampaignCreateRequest(BaseModel):
