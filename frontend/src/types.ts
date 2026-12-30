@@ -8,6 +8,8 @@ export interface CampaignBrief {
   things_to_avoid: string[]
   include_creators: string[]
   exclude_creators: string[]
+  go_live_date: string | null
+  go_live_date_issue?: string | null
   assumptions: string[]
 }
 
@@ -88,18 +90,132 @@ export interface TrendOut {
   matched: boolean
   growth_pct_14d: number
   direction: string
+  data_sufficient?: boolean
+  median_daily_views?: number | null
   attention_proxy_only: boolean
   note: string
   forecast_note: string
+  priority_weight_multiplier: number
+  go_live_warning: string | null
 }
 
 export interface ConflictOut {
   active: boolean
   topic_label: string | null
   message: string | null
+  rule: string
   spend_cap_inr: number | null
+  effective_spend_cap_inr: number | null
+  spend_cap_enforced: boolean
   verify_before_paying: boolean
+  override_applied: boolean
+  override_note: string | null
   evidence: string[]
+}
+
+export interface RisingCreatorOut {
+  flagged: boolean
+  label: string
+  ratio_views_to_followers: number | null
+  supporting_posts: number
+  min_posts: number
+  threshold_ratio: number
+  note: string
+}
+
+export interface RecommendationOut {
+  why: string
+  predicted_range_low_views: number
+  predicted_range_high_views: number
+  predicted_range_text: string
+  earlier_posts: number
+  earlier_posts_note: string
+  main_risk: string
+  what_would_prove_it_wrong: string
+}
+
+export interface AgentEffectOut {
+  agent: 'trend_scout' | 'influencer_intel' | 'campaign_auditor'
+  label: string
+  without_agent_assumption: string
+  summary: string
+  creators_added_without_agent: string[]
+  creators_dropped_without_agent: string[]
+  added_count: number
+  dropped_count: number
+  spend_shifted_inr: number
+  allocation_changes: Array<{
+    creator_id: string
+    with_agent_inr: number
+    without_agent_inr: number
+  }>
+  feasible: boolean
+  note: string
+}
+
+export interface BacktestOut {
+  window_count: number
+  horizon_days: number
+  min_train_days: number
+  step_days: number
+  first_cutoff: string
+  last_cutoff: string
+  model_mae_log1p: number
+  naive_mae_log1p: number
+  model_rmse_log1p: number
+  naive_rmse_log1p: number
+  model_mae_views: number
+  naive_mae_views: number
+  model_wins: number
+  naive_wins: number
+  baseline: string
+  note: string
+}
+
+export interface BacktestSummary {
+  topic_count: number
+  window_count_total: number
+  mean_model_mae_log1p: number
+  mean_naive_mae_log1p: number
+  mean_model_rmse_log1p: number
+  mean_naive_rmse_log1p: number
+  model_wins: number
+  naive_wins: number
+  horizon_days: number
+  min_train_days: number
+  step_days: number
+  min_recent_days: number
+  note: string
+}
+
+export interface TimingAssessmentOut {
+  topic_key: string
+  topic_label: string
+  overall_direction: string
+  timing_status:
+    | 'rising_into_go_live'
+    | 'declining_before_go_live'
+    | 'fading_before_go_live'
+    | 'stable_into_go_live'
+    | 'beyond_horizon'
+    | 'before_as_of'
+    | 'insufficient_forecast_data'
+    | 'not_enough_data'
+    | 'not_applicable'
+  warning: string | null
+  evidence: string[]
+  forecast_available: boolean
+}
+
+export interface GoLiveOut {
+  date: string
+  source: 'manager' | 'assumed'
+  assumption_note: string
+  forecast_window_start: string
+  forecast_window_end: string
+  forecast_horizon_days: number
+  warnings: string[]
+  timing_assessments: TimingAssessmentOut[]
 }
 
 export interface CreatorPlanItem {
@@ -124,6 +240,9 @@ export interface CreatorPlanItem {
   conflict: ConflictOut
   value_per_rupee: number
   priority_weight: number
+  trend_priority_multiplier: number
+  rising_creator: RisingCreatorOut
+  recommendation: RecommendationOut
   selection_status: string
   status_reason: string
 }
@@ -210,6 +329,9 @@ export interface PlanRevision {
   topic_coverage: Record<string, number>
   relevance_filter_applied: boolean
   relevance_filter_note: string
+  disagreement_rule: string
+  go_live: GoLiveOut
+  agent_effects: AgentEffectOut[]
 }
 
 export interface CreatorSearchResponse {
@@ -237,10 +359,13 @@ export interface TrendTopic {
   topic_label: string
   growth_pct_14d: number
   direction: string
+  data_sufficient?: boolean
+  median_daily_views?: number | null
   last14_mean_views: number
   next14_mean_views_forecast: number | null
   forecast_note: string
   attention_proxy_only: boolean
+  backtest: BacktestOut | null
 }
 
 export interface CampaignOut {
@@ -261,6 +386,11 @@ export interface CampaignOut {
       proxy_note: string
       topics: TrendTopic[]
       warnings: string[]
+      forecast_horizon_days: number
+      forecast_window_start: string
+      forecast_window_end: string
+      backtest_summary: BacktestSummary | null
+      weight_assumption: string
     }
     influencer_intel: Record<string, unknown>
     campaign_auditor: {
@@ -270,7 +400,20 @@ export interface CampaignOut {
         flags: string[]
         conflict_active: boolean
       }>
-      conflict_resolutions: Array<Record<string, unknown>>
+      conflict_resolutions: Array<{
+        creator_id: string
+        topic_label: string | null
+        message: string | null
+        rule: string
+        spend_cap_inr: number | null
+        effective_spend_cap_inr?: number | null
+        spend_cap_enforced: boolean
+        verify_before_paying: boolean
+        override_applied: boolean
+        override_note: string | null
+        evidence: string[]
+      }>
+      disagreement_rule: string
       assessment_note: string
     }
   }

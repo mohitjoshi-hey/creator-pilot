@@ -37,6 +37,18 @@ export async function searchCampaignCreators(
   return response.data
 }
 
+export async function overrideConflictCap(
+  campaignId: string,
+  creatorId: string,
+  confirm: boolean,
+): Promise<CampaignOut> {
+  const response = await client.post<CampaignOut>(
+    `/api/campaigns/${campaignId}/conflicts/${creatorId}/override`,
+    { confirm },
+  )
+  return response.data
+}
+
 export async function approveCampaign(campaignId: string): Promise<{
   campaign_id: string
   approved_revision_id: string
