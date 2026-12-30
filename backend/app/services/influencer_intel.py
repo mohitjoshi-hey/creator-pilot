@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.schemas.campaign import HistoryComparison, PredictionOut
+from app.schemas.campaign import HistoryComparison, PredictionOut, RisingCreatorOut
 from app.services.predictor import Predictor
 
 
@@ -44,4 +44,64 @@ def compare_with_history(creator: dict[str, Any], prediction: PredictionOut) -> 
         historical_avg_views_proxy=history_avg,
         sufficient_history=sufficient,
         comparison=comparison,
+    )
+
+
+RISING_MIN_POSTS = 3
+RISING_VIEWS_TO_FOLLOWERS_THRESHOLD = 0.05
+
+
+def assess_rising_creator(creator: dict[str, Any]) -> RisingCreatorOut:
+    """Rule-based signal: unusually high historical views relative to follower count.
+
+    This is a transparent heuristic over completed earlier posts, not a forecast
+    and not an accusation. It requires at least 3 earlier completed posts.
+    """
+    history_count = int(creator.get("history_count", 0) or 0)
+    subscribers = int(creator.get("subscribers", 0) or 0)
+    history_avg = creator.get("history_avg_views_proxy")
+    ratio: float | None = None
+    if history_avg is not None and subscribers > 0:
+        ratio = float(history_avg) / float(subscribers)
+    if (
+        history_count >= RISING_MIN_POSTS
+        and ratio is not None
+        and ratio >= RISING_VIEWS_TO_FOLLOWERS_THRESHOLD
+    ):
+        return RisingCreatorOut(
+            flagged=True,
+            label="Rising creator signal",
+            ratio_views_to_followers=round(ratio, 3),
+            supporting_posts=history_count,
+            min_posts=RISING_MIN_POSTS,
+            threshold_ratio=RISING_VIEWS_TO_FOLLOWERS_THRESHOLD,
+            note=(
+                f"Rising signal: historical average approximate day-7 proxy is "
+                f"{history_avg:,.0f} views across {history_count} earlier completed post(s), "
+                f"{ratio:.2f}x follower count (heuristic threshold >= "
+                f"{RISING_VIEWS_TO_FOLLOWERS_THRESHOLD:.0%}x over >= {RISING_MIN_POSTS} "
+                "posts). Review signal only; not a forecast or an accusation."
+            ),
+        )
+    if history_count < RISING_MIN_POSTS:
+        note = (
+            f"Insufficient completed earlier posts ({history_count}) to support a rising-creator "
+            f"signal; at least {RISING_MIN_POSTS} are required."
+        )
+    elif ratio is not None:
+        note = (
+            f"Not marked: historical average approximate day-7 proxy is {ratio:.2f}x follower "
+            f"count across {history_count} earlier completed post(s), below the "
+            f"{RISING_VIEWS_TO_FOLLOWERS_THRESHOLD:.0%}x heuristic threshold."
+        )
+    else:
+        note = "Not marked: no usable historical average views or follower count."
+    return RisingCreatorOut(
+        flagged=False,
+        label="Not marked",
+        ratio_views_to_followers=round(ratio, 3) if ratio is not None else None,
+        supporting_posts=history_count,
+        min_posts=RISING_MIN_POSTS,
+        threshold_ratio=RISING_VIEWS_TO_FOLLOWERS_THRESHOLD,
+        note=note,
     )

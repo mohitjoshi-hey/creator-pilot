@@ -9,19 +9,23 @@ DEFAULT_SENTENCE = (
 )
 
 
-def test_conflict_resolution_flags_and_caps_without_accusation():
+def test_conflict_resolution_holds_creator_at_zero_without_accusation():
     service = CampaignService(predictor=DummyPredictor())
     campaign = service.create_campaign(DEFAULT_SENTENCE)
     conflicts = [item for item in campaign.current_revision.items if item.conflict.active]
     assert conflicts, "Expected at least one rising-topic + auditor-flag conflict"
     for item in conflicts:
         assert item.conflict.verify_before_paying is True
-        assert item.conflict.spend_cap_inr == 100_000.0
+        assert item.conflict.spend_cap_inr == 0.0
         assert item.conflict.message is not None
         assert "Verify before paying" in item.conflict.message
         assert "not an accusation" in item.conflict.message.lower()
-        if item.selected:
-            assert item.allocation_inr <= item.conflict.spend_cap_inr
+        if not item.conflict.override_applied:
+            assert item.conflict.spend_cap_enforced is True
+            assert item.conflict.effective_spend_cap_inr == 0.0
+            assert item.selected is False
+            assert item.selection_status == "blocked_by_conflict_cap"
+            assert item.allocation_inr == 0.0
 
 
 def test_auditor_flags_are_review_only_and_brand_relevance_scored():

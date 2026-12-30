@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from time import perf_counter
 from typing import Any
 from uuid import uuid4
@@ -15,6 +15,7 @@ from app.core.config import (
     PRICING_LABEL,
 )
 from app.schemas.campaign import (
+    AgentEffectOut,
     AgentReports,
     AssistantResponse,
     CampaignApproveResponse,
@@ -23,11 +24,14 @@ from app.schemas.campaign import (
     CreatorPlanItem,
     CreatorSearchResponse,
     ExplanationsOut,
+    GoLiveOut,
     MessageInterpretation,
     ParsedIntent,
     PlanConstraints,
     PlanRevision,
     RevisionSummary,
+    TimingAssessmentOut,
+    TrendOut,
 )
 from app.services import (
     assistant,
@@ -42,10 +46,264 @@ from app.services.optimizer import OptimizerCandidate, solve_campaign
 from app.services.predictor import Predictor, get_predictor
 from app.services.pricing import simulated_price_inr
 from app.services.topics import catalog_topic_counts
-from app.services.trend_scout import get_trend_report, match_creator_to_trend
+from app.services.trend_scout import (
+    assess_go_live_timing,
+    build_go_live_warning,
+    forecast_window,
+    get_topic_forecast,
+    get_trend_report,
+    match_creator_to_trend,
+    trend_effect_applicable,
+    trend_priority_multiplier,
+)
 
 MIN_TOPIC_CREATORS = 5
 MAX_API_ALTERNATIVES = 20
+MAX_EFFECT_EXAMPLES = 5
+
+
+def conflict_spend_cap_inr(budget_inr: float) -> float:
+    """Return the conflict hold cap: ₹0 until a human review override is confirmed.
+
+    This supersedes the earlier 10%-of-budget cap, which did not block normal-priced
+    creators and therefore made an override change nothing.
+    """
+    if budget_inr < 0:
+        return 0.0
+    return 0.0
+
+
+DISAGREEMENT_RULE = (
+    "Disagreement rule: if Trend Scout shows a rising topic (14-day forecast at least +5%) "
+    "and Campaign Auditor flags the creator for unusual patterns or incomplete observations, "
+    "hold the creator out of the plan with a ₹0 spend cap until the manager confirms a human "
+    "review. Show both pieces of evidence and display 'Verify before paying'. This is a "
+    "review flag, not an accusation. The manager may override the ₹0 hold only after "
+    "explicitly confirming a human review; an override makes the creator eligible for "
+    "selection, creates a new revision and keeps the original evidence visible."
+)
+
+
+def _bounded_ids(ids: list[str]) -> str:
+    shown = ", ".join(ids[:MAX_EFFECT_EXAMPLES])
+    if len(ids) > MAX_EFFECT_EXAMPLES:
+        shown += f" (+{len(ids) - MAX_EFFECT_EXAMPLES} more)"
+    return shown
+
+
+def _build_agent_effects(
+    entries: list[dict[str, Any]],
+    main_result: Any,
+    parsed: ParsedIntent,
+) -> list[AgentEffectOut]:
+    """Counterfactual plans without each agent (isolated effect on selected plan)."""
+    specs = [
+        (
+            "trend_scout",
+            "Trend Scout",
+            "Re-optimises without the bounded trend priority multiplier and without the "
+            "rising-topic ₹0 conflict hold (the disagreement rule also depends on Trend "
+            "Scout). Displayed model predictions are unchanged.",
+        ),
+        (
+            "influencer_intel",
+            "Influencer Intel",
+            "Re-optimises using subscriber count as a naive reach proxy instead of model "
+            "predictions; displayed predictions and all other inputs are unchanged.",
+        ),
+        (
+            "campaign_auditor",
+            "Campaign Auditor",
+            "Re-optimises without the brand-fit priority boost and without auditor review "
+            "flags or the ₹0 conflict hold; the topic relevance filter still applies.",
+        ),
+    ]
+    current_alloc: dict[str, float] = dict(main_result.allocations_inr)
+    current_ids = set(main_result.selected_ids)
+    effects: list[AgentEffectOut] = []
+    for agent, label, assumption in specs:
+        candidates: list[OptimizerCandidate] = []
+        for entry in entries:
+            creator_id = entry["creator_id"]
+            price = entry["price"]
+            brand_boost = entry["brand_boost"]
+            preferred_boost = entry["preferred_boost"]
+            trend_multiplier = entry["trend_multiplier"]
+            base_kwargs = {
+                "mandatory": entry["mandatory"],
+                "excluded": entry["excluded"],
+                "relevant": entry["relevant"],
+            }
+            if agent == "trend_scout":
+                priority_weight = brand_boost * preferred_boost
+                predicted_views = entry["predicted_views"]
+                spend_cap = None
+            elif agent == "campaign_auditor":
+                priority_weight = preferred_boost * trend_multiplier
+                predicted_views = entry["predicted_views"]
+                spend_cap = None
+            else:
+                priority_weight = entry["priority_weight"]
+                predicted_views = max(float(entry["subscribers"]), 1.0)
+                spend_cap = entry["effective_spend_cap"]
+            candidates.append(
+                OptimizerCandidate(
+                    creator_id=creator_id,
+                    price_inr=price,
+                    predicted_views=predicted_views,
+                    priority_weight=priority_weight,
+                    spend_cap_inr=spend_cap,
+                    **base_kwargs,
+                )
+            )
+        try:
+            cf_result = solve_campaign(
+                candidates,
+                parsed.budget_inr,
+                max_budget_share_per_creator=parsed.max_budget_share_per_creator,
+                minimum_creators=parsed.minimum_creators,
+            )
+        except ValueError as exc:
+            effects.append(
+                AgentEffectOut(
+                    agent=agent,
+                    label=label,
+                    without_agent_assumption=assumption,
+                    summary=(
+                        f"Without {label}, no feasible plan could be solved under the current "
+                        f"constraints: {exc}"
+                    ),
+                    feasible=False,
+                    note="Counterfactual solver did not return an optimal plan.",
+                )
+            )
+            continue
+        cf_alloc: dict[str, float] = dict(cf_result.allocations_inr)
+        cf_ids = set(cf_result.selected_ids)
+        added = sorted(cf_ids - current_ids)
+        dropped = sorted(current_ids - cf_ids)
+        all_ids = current_ids | cf_ids | set(current_alloc) | set(cf_alloc)
+        spend_shifted = (
+            sum(abs(cf_alloc.get(cid, 0.0) - current_alloc.get(cid, 0.0)) for cid in all_ids) / 2.0
+        )
+        allocation_changes = []
+        for cid in sorted(
+            all_ids,
+            key=lambda item: abs(cf_alloc.get(item, 0.0) - current_alloc.get(item, 0.0)),
+            reverse=True,
+        ):
+            current_value = round(float(current_alloc.get(cid, 0.0)), 2)
+            cf_value = round(float(cf_alloc.get(cid, 0.0)), 2)
+            if abs(cf_value - current_value) >= 0.01:
+                allocation_changes.append(
+                    {
+                        "creator_id": cid,
+                        "with_agent_inr": current_value,
+                        "without_agent_inr": cf_value,
+                    }
+                )
+            if len(allocation_changes) >= MAX_EFFECT_EXAMPLES:
+                break
+        if not added and not dropped and spend_shifted < 0.01:
+            summary = (
+                f"Without {label}, the selected creators and SIMULATED spend would be unchanged."
+            )
+        else:
+            parts = [f"Without {label}:"]
+            if added:
+                parts.append(
+                    f"would add {len(added)} creator(s) (examples: {_bounded_ids(added)})."
+                )
+            else:
+                parts.append("would add no creators.")
+            if dropped:
+                parts.append(
+                    f"would drop {len(dropped)} creator(s) (examples: {_bounded_ids(dropped)})."
+                )
+            else:
+                parts.append("would drop no creators.")
+            parts.append(f"SIMULATED spend moved: ₹{spend_shifted:,.0f}.")
+            summary = " ".join(parts)
+        effects.append(
+            AgentEffectOut(
+                agent=agent,
+                label=label,
+                without_agent_assumption=assumption,
+                summary=summary,
+                creators_added_without_agent=added[:MAX_EFFECT_EXAMPLES],
+                creators_dropped_without_agent=dropped[:MAX_EFFECT_EXAMPLES],
+                added_count=len(added),
+                dropped_count=len(dropped),
+                spend_shifted_inr=round(spend_shifted, 2),
+                allocation_changes=allocation_changes,
+                feasible=True,
+            )
+        )
+    return effects
+
+
+def _plan_go_live_timing(
+    items: list[CreatorPlanItem],
+    campaign_topics: list[str],
+    *,
+    go_live: date,
+    as_of: date,
+    horizon_end: date,
+) -> tuple[list[str], list[TimingAssessmentOut]]:
+    trends: dict[str, TrendOut] = {}
+    for item in items:
+        if item.selected and item.trend.matched:
+            trends.setdefault(item.trend.topic_key, item.trend)
+    for topic in campaign_topics:
+        forecast = get_topic_forecast(topic)
+        if forecast:
+            trends.setdefault(
+                forecast["key"],
+                TrendOut(
+                    topic_key=forecast["key"],
+                    topic_label=forecast["label"],
+                    matched=True,
+                    growth_pct_14d=forecast["growth_pct_14d"],
+                    direction=forecast["direction"],
+                    data_sufficient=bool(
+                        forecast.get("data_sufficient", forecast["direction"] != "not_enough_data")
+                    ),
+                    median_daily_views=forecast.get("median_daily_views"),
+                    attention_proxy_only=True,
+                    forecast_note=forecast["forecast_note"],
+                ),
+            )
+        elif topic not in trends:
+            trends[topic] = TrendOut(
+                topic_key=topic,
+                topic_label=topic,
+                matched=True,
+                growth_pct_14d=0.0,
+                direction="stable",
+                attention_proxy_only=True,
+                note="No forecast data available for this campaign topic.",
+            )
+    assessments = [
+        assess_go_live_timing(trend, go_live_date=go_live, horizon_end=horizon_end)
+        for trend in trends.values()
+    ]
+    warnings: list[str] = []
+    if not assessments:
+        if go_live > horizon_end:
+            warnings.append(
+                f"Go-live {go_live.isoformat()} is beyond the 14-day Trend Scout forecast "
+                f"horizon ending {horizon_end.isoformat()}; topic attention beyond that date "
+                "is not forecast."
+            )
+        if go_live < as_of:
+            warnings.append(
+                f"Go-live {go_live.isoformat()} is before the as-of date {as_of.isoformat()}; "
+                "the trend forecast starts after the as-of date."
+            )
+    for assessment in assessments:
+        if assessment.warning and assessment.warning not in warnings:
+            warnings.append(assessment.warning)
+    return warnings, assessments
 
 
 class CampaignService:
@@ -66,19 +324,28 @@ class CampaignService:
         if overlap:
             raise ValueError(f"Creator cannot be both included and excluded: {', '.join(overlap)}")
 
+    def _campaign_relevant(self, item: CreatorPlanItem, parsed: ParsedIntent) -> bool:
+        """Whether a creator is relevant to the campaign's topic filter."""
+        campaign_topics = {str(topic) for topic in parsed.campaign_topics if str(topic).strip()}
+        if not campaign_topics:
+            return True
+        return item.primary_topic in campaign_topics or item.creator_id in parsed.included_creators
+
     def _build_agents_summary(
         self, items: list[CreatorPlanItem], parsed: ParsedIntent
     ) -> AgentReports:
         trend_report = get_trend_report()
         selected = [item for item in items if item.selected]
+        relevant_items = [item for item in items if self._campaign_relevant(item, parsed)]
         flagged = [
             {
                 "creator_id": item.creator_id,
                 "review_required": item.auditor.review_required,
                 "flags": item.auditor.flags,
                 "conflict_active": item.conflict.active,
+                "conflict_override_applied": item.conflict.override_applied,
             }
-            for item in items
+            for item in relevant_items
             if item.auditor.review_required
         ]
         conflicts = [
@@ -86,10 +353,16 @@ class CampaignService:
                 "creator_id": item.creator_id,
                 "topic_label": item.conflict.topic_label,
                 "message": item.conflict.message,
+                "rule": item.conflict.rule or DISAGREEMENT_RULE,
                 "spend_cap_inr": item.conflict.spend_cap_inr,
+                "effective_spend_cap_inr": item.conflict.effective_spend_cap_inr,
+                "spend_cap_enforced": item.conflict.spend_cap_enforced,
                 "verify_before_paying": item.conflict.verify_before_paying,
+                "override_applied": item.conflict.override_applied,
+                "override_note": item.conflict.override_note,
+                "evidence": item.conflict.evidence,
             }
-            for item in items
+            for item in relevant_items
             if item.conflict.active
         ]
         return AgentReports(
@@ -106,6 +379,13 @@ class CampaignService:
                 "selected_with_insufficient_history": sum(
                     1 for item in selected if not item.history.sufficient_history
                 ),
+                "selected_rising_creators": sum(
+                    1 for item in selected if item.rising_creator.flagged
+                ),
+                "rising_creator_rule": (
+                    "Heuristic signal: >=3 earlier completed posts and historical average "
+                    "approximate day-7 proxy >=0.05x follower count; review signal only."
+                ),
                 "feature_notes": [
                     "Features used: log subscribers, log duration, duration-missing, "
                     "category, title length/word count.",
@@ -113,11 +393,14 @@ class CampaignService:
                     "model features.",
                     "Intervals are 80% split-conformal intervals calibrated on the "
                     "calibration period.",
+                    "Rising-creator marks are computed from completed earlier posts only; "
+                    "they are not model predictions or accusations.",
                 ],
             },
             campaign_auditor={
                 "flagged_creators": flagged,
                 "conflict_resolutions": conflicts,
+                "disagreement_rule": DISAGREEMENT_RULE,
                 "assessment_note": (
                     "Flags identify unusual patterns for human review only; "
                     "they are never fraud accusations."
@@ -137,6 +420,31 @@ class CampaignService:
         campaign_topics = [str(topic) for topic in parsed.campaign_topics if str(topic).strip()]
         campaign_topic_set = set(campaign_topics)
         topic_pool_counts = catalog_topic_counts(creators)
+        as_of_date = date.fromisoformat(AS_OF_DATE)
+        horizon_start, horizon_end_text = forecast_window()
+        horizon_end = date.fromisoformat(horizon_end_text)
+        stated_go_live = parsed.brief.go_live_date
+        go_live_date = stated_go_live or (as_of_date + timedelta(days=7))
+        go_live_source = "manager" if stated_go_live else "assumed"
+        go_live_issue = parsed.brief.go_live_date_issue
+        if stated_go_live:
+            go_live_note = f"Go-live date {go_live_date.isoformat()} was stated by the manager."
+            if go_live_issue:
+                go_live_note += (
+                    f" The latest requested date could not be read: {go_live_issue} "
+                    "The earlier manager-stated date was kept."
+                )
+        elif go_live_issue:
+            go_live_note = (
+                f"A go-live date was stated, but it could not be read: {go_live_issue} "
+                f"Assuming {go_live_date.isoformat()} (7 days after the as-of date "
+                f"{AS_OF_DATE}) as a fallback, not because no date was stated."
+            )
+        else:
+            go_live_note = (
+                f"No go-live date was stated; assuming {go_live_date.isoformat()} "
+                f"(7 days after the as-of date {AS_OF_DATE})."
+            )
         items_partial: list[dict[str, Any]] = []
         candidates: list[OptimizerCandidate] = []
 
@@ -144,37 +452,99 @@ class CampaignService:
             creator_id = creator["id"]
             history = influencer_intel.compare_with_history(creator, prediction)
             auditor = campaign_auditor.audit_creator(creator, parsed.priorities, campaign_topics)
-            trend = match_creator_to_trend(creator)
-            price = simulated_price_inr(creator["subscribers"])
-            conflict_active = bool(
-                trend.matched and trend.direction == "rising" and auditor.review_required
+            rising_creator = influencer_intel.assess_rising_creator(creator)
+            base_trend = match_creator_to_trend(creator)
+            trend_multiplier = trend_priority_multiplier(base_trend)
+            go_live_warning = build_go_live_warning(
+                base_trend, go_live_date=go_live_date, horizon_end=horizon_end
             )
-            spend_cap = None
+            trend = base_trend.model_copy(
+                update={
+                    "priority_weight_multiplier": trend_multiplier,
+                    "go_live_warning": go_live_warning,
+                }
+            )
+            price = simulated_price_inr(creator["subscribers"])
+            mandatory = creator_id in parsed.included_creators
+            explicitly_excluded = creator_id in parsed.excluded_creators
+            avoid_reason = intent_parser.avoid_match_reason(creator, parsed.brief.things_to_avoid)
+            avoid_excluded = avoid_reason is not None
+            excluded = explicitly_excluded or avoid_excluded
+            primary_topic = str(creator.get("primary_topic", "other"))
+            relevant = not campaign_topics or primary_topic in campaign_topic_set
+            conflict_active = bool(
+                (relevant or mandatory)
+                and trend_effect_applicable(trend)
+                and trend.direction == "rising"
+                and auditor.review_required
+            )
+            base_spend_cap = None
+            effective_spend_cap = None
             conflict = ConflictOut()
+            override_applied = False
             if conflict_active:
-                spend_cap = round(parsed.budget_inr * 0.10 / 1000.0) * 1000.0
-                cap_note = f"Recommended spend for this creator is capped at ₹{spend_cap:,.0f}."
-                if price > spend_cap:
-                    cap_note += " Its simulated price exceeds the cap so it is blocked."
-                conflict = ConflictOut(
-                    active=True,
-                    topic_label=trend.topic_label,
-                    message=(
+                base_spend_cap = conflict_spend_cap_inr(parsed.budget_inr)
+                override_applied = creator_id in parsed.conflict_overrides
+                evidence = [
+                    f"Trend Scout: {trend.topic_label} {trend.growth_pct_14d:+.1f}% "
+                    f"({trend.direction}; Wikipedia attention proxy only).",
+                    f"Campaign Auditor: {' '.join(auditor.flags)}",
+                ]
+                cap_note = (
+                    "Conflict hold: spend cap ₹0, so the creator is held out of the plan until "
+                    "the manager confirms a human review."
+                )
+                if override_applied:
+                    effective_spend_cap = None
+                    override_note = (
+                        "Manager confirmed an override of the ₹0 conflict hold after human "
+                        "review; the creator is eligible again and the original evidence remains "
+                        "visible."
+                    )
+                    message = (
+                        f"Conflicting evidence remains on record: Trend Scout shows rising "
+                        f"Wikipedia attention for '{trend.topic_label}' "
+                        f"({trend.growth_pct_14d:+.1f}% 14-day forecast, attention proxy only), "
+                        f"while Campaign Auditor flags an unusual pattern for {creator_id}: "
+                        f"{' '.join(auditor.flags)} {override_note} Original guidance: "
+                        "Verify before paying. This is a flag for human review, not an accusation."
+                    )
+                    conflict = ConflictOut(
+                        active=True,
+                        topic_label=trend.topic_label,
+                        message=message,
+                        rule=DISAGREEMENT_RULE,
+                        spend_cap_inr=base_spend_cap,
+                        effective_spend_cap_inr=None,
+                        spend_cap_enforced=False,
+                        verify_before_paying=True,
+                        override_applied=True,
+                        override_note=override_note,
+                        evidence=evidence,
+                    )
+                else:
+                    effective_spend_cap = base_spend_cap
+                    message = (
                         f"Conflicting evidence: Trend Scout shows rising Wikipedia attention "
                         f"for '{trend.topic_label}' ({trend.growth_pct_14d:+.1f}% 14-day "
                         f"forecast, attention proxy only), while Campaign Auditor flags an "
                         f"unusual pattern for {creator_id}: {' '.join(auditor.flags)} "
                         f"{cap_note} Verify before paying. This is a flag for human review, "
                         "not an accusation."
-                    ),
-                    spend_cap_inr=spend_cap,
-                    verify_before_paying=True,
-                    evidence=[
-                        f"Trend Scout: {trend.topic_label} {trend.growth_pct_14d:+.1f}% "
-                        "(Wikipedia attention proxy).",
-                        f"Campaign Auditor: {' '.join(auditor.flags)}",
-                    ],
-                )
+                    )
+                    conflict = ConflictOut(
+                        active=True,
+                        topic_label=trend.topic_label,
+                        message=message,
+                        rule=DISAGREEMENT_RULE,
+                        spend_cap_inr=base_spend_cap,
+                        effective_spend_cap_inr=base_spend_cap,
+                        spend_cap_enforced=True,
+                        verify_before_paying=True,
+                        override_applied=False,
+                        override_note=None,
+                        evidence=evidence,
+                    )
             preferred_categories = {
                 str(category).lower() for category in parsed.preferred_categories
             }
@@ -186,14 +556,8 @@ class CampaignService:
                 or preferred_categories.intersection(creator_tags)
                 else 1.0
             )
-            priority_weight = (1.0 + 0.35 * auditor.brand_relevance) * preferred_boost
-            mandatory = creator_id in parsed.included_creators
-            explicitly_excluded = creator_id in parsed.excluded_creators
-            avoid_reason = intent_parser.avoid_match_reason(creator, parsed.brief.things_to_avoid)
-            avoid_excluded = avoid_reason is not None
-            excluded = explicitly_excluded or avoid_excluded
-            primary_topic = str(creator.get("primary_topic", "other"))
-            relevant = not campaign_topics or primary_topic in campaign_topic_set
+            brand_boost = 1.0 + 0.35 * auditor.brand_relevance
+            priority_weight = brand_boost * preferred_boost * trend_multiplier
             candidates.append(
                 OptimizerCandidate(
                     creator_id=creator_id,
@@ -202,23 +566,33 @@ class CampaignService:
                     priority_weight=priority_weight,
                     mandatory=mandatory,
                     excluded=excluded,
-                    spend_cap_inr=spend_cap,
+                    spend_cap_inr=effective_spend_cap,
                     relevant=relevant,
                 )
             )
             items_partial.append(
                 {
                     "creator": creator,
+                    "creator_id": creator_id,
                     "prediction": prediction,
+                    "predicted_views": prediction.predicted_views,
+                    "subscribers": int(creator["subscribers"]),
                     "history": history,
                     "auditor": auditor,
+                    "rising_creator": rising_creator,
                     "trend": trend,
                     "conflict": conflict,
                     "price": price,
                     "priority_weight": priority_weight,
+                    "brand_boost": brand_boost,
+                    "preferred_boost": preferred_boost,
+                    "trend_multiplier": trend_multiplier,
+                    "effective_spend_cap": effective_spend_cap,
                     "explicitly_excluded": explicitly_excluded,
                     "avoid_excluded": avoid_excluded,
                     "avoid_reason": avoid_reason,
+                    "mandatory": mandatory,
+                    "excluded": excluded,
                     "relevant": relevant,
                 }
             )
@@ -242,6 +616,7 @@ class CampaignService:
             creator_id = creator["id"]
             prediction = entry["prediction"]
             auditor = entry["auditor"]
+            trend = entry["trend"]
             conflict = entry["conflict"]
             price = entry["price"]
             selected = creator_id in selected_set
@@ -260,11 +635,17 @@ class CampaignService:
                     f"{', '.join(campaign_topics) or 'none'} "
                     f"(brand fit {auditor.brand_relevance:.2f})."
                 )
+                if conflict.override_applied:
+                    status_reason += (
+                        " Manager override applied so the ₹0 conflict hold is lifted, but the "
+                        "creator is still not selected because it is outside the campaign "
+                        "topic filter."
+                    )
             elif creator_id in blocked_set:
                 status = "blocked_by_conflict_cap"
                 status_reason = (
-                    "Blocked because its simulated price exceeds the auditor conflict spend cap; "
-                    "verify before paying."
+                    "Held out of the plan with a ₹0 conflict spend cap until the manager "
+                    "confirms a human review; verify before paying."
                 )
             elif creator_id in max_share_blocked_set:
                 status = "not_selected"
@@ -273,12 +654,22 @@ class CampaignService:
                     f"assumption of {parsed.max_budget_share_per_creator:.0%} "
                     f"(₹{max_share_cap:,.0f})."
                 )
+                if conflict.override_applied:
+                    status_reason = (
+                        "Manager override applied, so the ₹0 conflict hold is lifted, but the "
+                        "creator is still not selected: " + status_reason
+                    )
             elif selected:
                 status = "selected"
                 if creator_id in parsed.included_creators:
                     status_reason = "Mandatory inclusion by manager constraint."
                     if not entry["relevant"]:
                         status_reason += " Overrides the relevance filter."
+                elif conflict.override_applied:
+                    status_reason = (
+                        "Selected after the manager confirmed a human review override of the "
+                        "₹0 conflict hold; original evidence remains visible."
+                    )
                 else:
                     status_reason = (
                         "Selected by PuLP optimisation for high priority-weighted "
@@ -290,6 +681,24 @@ class CampaignService:
                     "Not selected: lower priority-weighted predicted value per simulated rupee "
                     "under the budget, relevance, max-share and minimum-creator constraints."
                 )
+                if conflict.override_applied:
+                    status_reason = (
+                        "Manager override applied, so the ₹0 conflict hold is lifted and the "
+                        "creator is eligible, but it is still not selected: lower "
+                        "priority-weighted predicted value per simulated rupee under the "
+                        "budget and current constraints."
+                    )
+            recommendation = explanations.build_recommendation(
+                creator_id=creator_id,
+                selected=selected,
+                status_reason=status_reason,
+                prediction=prediction,
+                history=entry["history"],
+                auditor=auditor,
+                trend=trend,
+                conflict=conflict,
+                trend_multiplier=entry["trend_multiplier"],
+            )
             items.append(
                 CreatorPlanItem(
                     creator_id=creator_id,
@@ -309,12 +718,15 @@ class CampaignService:
                     prediction=prediction,
                     history=entry["history"],
                     auditor=auditor,
-                    trend=entry["trend"],
+                    trend=trend,
                     conflict=conflict,
                     value_per_rupee=round(
                         prediction.predicted_views / price if price > 0 else 0.0, 4
                     ),
                     priority_weight=round(entry["priority_weight"], 4),
+                    trend_priority_multiplier=entry["trend_multiplier"],
+                    rising_creator=entry["rising_creator"],
+                    recommendation=recommendation,
                     selection_status=status,
                     status_reason=status_reason,
                 )
@@ -338,6 +750,16 @@ class CampaignService:
             previous_revision,
         )
         prove_wrong = explanations.build_could_prove_wrong(items, self.predictor.mode, AS_OF_DATE)
+        go_live_warnings, timing_assessments = _plan_go_live_timing(
+            items,
+            campaign_topics,
+            go_live=go_live_date,
+            as_of=as_of_date,
+            horizon_end=horizon_end,
+        )
+        if go_live_issue:
+            go_live_warnings = [go_live_issue, *go_live_warnings]
+        agent_effects = _build_agent_effects(items_partial, result, parsed)
 
         pool_size = len(creators)
         filtered_out_by_relevance = len(result.filtered_by_relevance_ids)
@@ -441,6 +863,18 @@ class CampaignService:
             topic_coverage=topic_coverage,
             relevance_filter_applied=relevance_filter_applied,
             relevance_filter_note=relevance_filter_note,
+            disagreement_rule=DISAGREEMENT_RULE,
+            go_live=GoLiveOut(
+                date=go_live_date.isoformat(),
+                source=go_live_source,
+                assumption_note=go_live_note,
+                forecast_window_start=horizon_start,
+                forecast_window_end=horizon_end_text,
+                forecast_horizon_days=14,
+                warnings=go_live_warnings,
+                timing_assessments=timing_assessments,
+            ),
+            agent_effects=agent_effects,
         )
 
     def _revision_summaries(self, revisions: list[PlanRevision]) -> list[RevisionSummary]:
@@ -486,7 +920,8 @@ class CampaignService:
         flagged_ids = {
             item.creator_id
             for item in revision.items
-            if item.auditor.review_required or item.conflict.active
+            if self._campaign_relevant(item, campaign.parsed)
+            and (item.auditor.review_required or item.conflict.active)
         }
         top_alternatives = revision.explanations.why_not[:MAX_API_ALTERNATIVES]
         alternative_ids = {entry.creator_id for entry in top_alternatives}
@@ -965,10 +1400,79 @@ class CampaignService:
             "change_priorities",
             "update_brief",
         }:
+            _, sentence_includes, _ = intent_parser.extract_creator_directives(cleaned)
+            requested_includes = {
+                cid.upper() for cid in [*interpretation.include_creator_ids, *sentence_includes]
+            }
+            current = record["revisions"][-1]
+            held = [
+                item
+                for item in current.items
+                if item.creator_id in requested_includes
+                and item.conflict.active
+                and not item.conflict.override_applied
+            ]
+            if held:
+                held_item = held[0]
+                return self._simple_answer(
+                    record,
+                    cleaned,
+                    (
+                        f"{held_item.creator_id} is held out of the plan with a ₹0 conflict "
+                        f"spend cap: Trend Scout shows rising attention for "
+                        f"'{held_item.trend.topic_label}' while Campaign Auditor flags an "
+                        "unusual pattern. Verify before paying. Confirm a human review "
+                        "override first to make the creator eligible; I have not changed "
+                        f"the saved plan (revision v{current.version})."
+                    ),
+                    understanding_source=interpretation_source,
+                )
             return self._change_plan(record, cleaned, interpretation, interpretation_source)
         return self._answer_message(
             record, campaign_id, cleaned, understanding_source=interpretation_source
         )
+
+    def override_conflict(self, campaign_id: str, creator_id: str, confirm: bool) -> CampaignOut:
+        """Override a ₹0 conflict hold only after explicit manager confirmation."""
+        if not confirm:
+            raise ValueError(
+                "Explicit confirmation is required before overriding the ₹0 conflict hold."
+            )
+        record = self._campaigns.get(campaign_id)
+        if not record:
+            raise KeyError(campaign_id)
+        current = record["revisions"][-1]
+        creator_key = str(creator_id).strip().upper()
+        item = next((entry for entry in current.items if entry.creator_id == creator_key), None)
+        if item is None:
+            raise ValueError(f"Unknown creator ID in the current revision: {creator_key}")
+        if not item.conflict.active:
+            raise ValueError(f"{creator_key} has no active conflict hold to override.")
+        if item.conflict.override_applied:
+            raise ValueError(f"{creator_key} conflict hold is already overridden.")
+        parsed = record["parsed"].model_copy(deep=True)
+        if creator_key not in parsed.conflict_overrides:
+            parsed.conflict_overrides.append(creator_key)
+        revision = self._build_revision(
+            parsed,
+            previous_revision=current,
+            change_summary=(
+                f"Manager confirmed a human review override of the ₹0 conflict hold for "
+                f"{creator_key}."
+            ),
+        )
+        overridden = next(
+            (entry for entry in revision.items if entry.creator_id == creator_key), None
+        )
+        if overridden is None or not overridden.conflict.override_applied:
+            raise ValueError(f"Could not apply a conflict hold override for {creator_key}.")
+        sentence = f"Override ₹0 conflict hold for {creator_key} after completing human review."
+        changes = [
+            f"Manager confirmed a human review override of the ₹0 conflict hold for "
+            f"{creator_key}; the creator is eligible and original conflicting evidence "
+            "remains visible."
+        ]
+        return self._commit_revision(record, sentence, parsed, revision, changes, "fallback")
 
     def approve_campaign(self, campaign_id: str) -> CampaignApproveResponse:
         record = self._campaigns.get(campaign_id)
