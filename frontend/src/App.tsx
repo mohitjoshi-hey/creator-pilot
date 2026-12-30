@@ -6,6 +6,7 @@ import {
   refineCampaign,
 } from './api'
 import { AppShell, type WorkspaceTab } from './components/AppShell'
+import { AssistantReply } from './components/AssistantReply'
 import { CampaignHeader } from './components/CampaignHeader'
 import { CampaignStatusBar } from './components/CampaignStatusBar'
 import { CreatorsTab } from './components/CreatorsTab'
@@ -72,7 +73,7 @@ export default function App() {
       (result) => {
         setCampaign(result)
         setRefinement('')
-        setActiveTab('history')
+        setActiveTab(result.assistant_response?.route === 'change_plan' ? 'history' : 'overview')
       },
     )
   }
@@ -142,6 +143,10 @@ export default function App() {
                 loading={loading}
                 error={error}
               />
+              <AssistantReply
+                response={campaign.assistant_response}
+                followUp={campaign.follow_up_question}
+              />
               <OverviewTab
                 campaign={campaign}
                 onOpenCreators={() => handleSelectTab('creators')}
@@ -154,6 +159,10 @@ export default function App() {
                 onApprove={handleApprove}
                 loading={loading}
                 error={error}
+              />
+              <AssistantReply
+                response={campaign.assistant_response}
+                followUp={campaign.follow_up_question}
               />
               {effectiveTab === 'creators' && (
                 <CreatorsTab

@@ -28,11 +28,10 @@ const EXAMPLE_PROMPTS = [
       'Plan a YouTube campaign for a personal finance app with a budget of ₹6 lakh, prioritising finance and education.',
   },
   {
-    title: 'Fitness app',
-    budget: '₹8 lakh',
-    focus: 'Fitness · Health',
-    sentence:
-      'Plan a YouTube campaign for a fitness app with a budget of ₹8 lakh, prioritising fitness and health.',
+    title: 'Sunscreen launch',
+    budget: '₹10 lakh',
+    focus: 'College students · Beauty',
+    sentence: 'We are launching a sunscreen for college students and we have ₹10 lakh.',
   },
 ]
 

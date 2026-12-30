@@ -1,11 +1,37 @@
+export interface CampaignBrief {
+  product: string
+  audience: string
+  goal_metric: string
+  budget_inr: number | null
+  topics: string[]
+  creator_categories: string[]
+  things_to_avoid: string[]
+  include_creators: string[]
+  exclude_creators: string[]
+  assumptions: string[]
+}
+
+export interface AssistantResponse {
+  route: 'change_plan' | 'answer_question' | 'ask_to_approve'
+  message: string
+  source: 'ai' | 'fallback'
+  understanding_source: 'ai' | 'fallback'
+  question: string
+  changed: string[]
+  approved: boolean
+}
+
 export interface ParsedIntent {
   original_sentence: string
   goal: string
   budget_inr: number
   platform: string
   priorities: string[]
+  preferred_categories: string[]
   excluded_creators: string[]
   included_creators: string[]
+  brief: CampaignBrief
+  brief_source: 'ai' | 'fallback'
   parse_method: string
   warnings: string[]
 }
@@ -145,6 +171,8 @@ export interface PlanRevision {
     priorities: string[]
     excluded_creators: string[]
     included_creators: string[]
+    things_to_avoid: string[]
+    preferred_categories: string[]
   }
   explanations: ExplanationsOut
   objective_score: number
@@ -213,6 +241,8 @@ export interface CampaignOut {
   }
   parsed: ParsedIntent
   approval_message: string | null
+  assistant_response: AssistantResponse | null
+  follow_up_question: string | null
 }
 
 export interface HealthOut {
@@ -222,4 +252,5 @@ export interface HealthOut {
   prediction_label: string
   pricing_label: string
   llm_available: boolean
+  llm_model?: string
 }

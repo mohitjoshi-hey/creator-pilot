@@ -121,11 +121,12 @@ export function CampaignHeader({
               htmlFor="refinement-sentence"
               className="text-sm font-semibold tracking-[-0.01em] text-slate-900"
             >
-              Refine this plan
+              Refine this plan or ask a question
             </label>
             <p className="mt-0.5 text-xs leading-5 text-slate-500">
-              Adjust budget, priorities or creator rules in plain language. Every change creates a
-              new revision.
+              Change the brief in plain language or ask a question about the current plan. Plan
+              changes create a new revision; questions do not. Chat messages never approve a
+              plan — use the Approve plan button.
             </p>
           </div>
         </div>
@@ -136,7 +137,7 @@ export function CampaignHeader({
             onChange={(event) => onRefinementChange(event.target.value)}
             disabled={loading}
             maxLength={2000}
-            placeholder="e.g. Reduce budget to ₹6 lakh / Exclude CP-010 / Include CP-012 / prioritise gaming"
+            placeholder="e.g. Cut to ₹6 lakh / No gaming creators / Why not CP-012? / Why did you choose this one?"
             className={`flex-1 ${inputClass}`}
           />
           <Button type="submit" variant="secondary" disabled={!canRefine} className="shrink-0">
@@ -145,21 +146,37 @@ export function CampaignHeader({
             ) : (
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             )}
-            Refine plan
+            Send message
           </Button>
         </div>
-        <div className="mt-3 flex flex-wrap items-center gap-2.5">
+        <div className="mt-3 flex flex-wrap items-center gap-2">
           <Button
             size="sm"
             variant="secondary"
             disabled={loading || revision.budget_inr <= 600_000}
-            onClick={() => onRefine('Reduce budget to ₹6 lakh.')}
+            onClick={() => onRefine('Cut to ₹6 lakh.')}
             className="border-indigo-200 bg-indigo-50/60 text-indigo-700 hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-800"
           >
-            Demo: reduce budget to ₹6 lakh
+            Demo: cut to ₹6 lakh
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={loading}
+            onClick={() => onRefine('Why did you choose this one?')}
+          >
+            Why this creator?
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={loading}
+            onClick={() => onRefine('No gaming creators.')}
+          >
+            No gaming creators
           </Button>
           <span className="text-xs text-slate-500">
-            Each refinement creates a new revision; approved plans remain in history.
+            Plan changes create a revision; questions are answered from computed values.
           </span>
         </div>
         {error && (
