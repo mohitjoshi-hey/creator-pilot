@@ -12,6 +12,10 @@ def predict_creator(predictor: Predictor, creator: dict[str, Any]) -> Prediction
     return predictor.predict(creator)
 
 
+def predict_creators(predictor: Predictor, creators: list[dict[str, Any]]) -> list[PredictionOut]:
+    return predictor.predict_many(creators)
+
+
 def compare_with_history(creator: dict[str, Any], prediction: PredictionOut) -> HistoryComparison:
     history_count = int(creator.get("history_count", 0))
     history_avg = creator.get("history_avg_views_proxy")

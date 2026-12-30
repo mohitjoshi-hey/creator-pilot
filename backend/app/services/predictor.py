@@ -25,6 +25,10 @@ class Predictor(ABC):
     def predict(self, creator: dict[str, Any]) -> PredictionOut:
         raise NotImplementedError
 
+    def predict_many(self, creators: list[dict[str, Any]]) -> list[PredictionOut]:
+        """Predict for a batch; subclasses may override with a vectorised path."""
+        return [self.predict(creator) for creator in creators]
+
 
 class DummyPredictor(Predictor):
     """Clearly labelled DUMMY predictor used when no trained model is present."""
@@ -95,12 +99,36 @@ class TrainedPredictor(Predictor):
         self.global_importance = artifact.get("global_importance", {})
 
     def predict(self, creator: dict[str, Any]) -> PredictionOut:
-        row = features_from_catalog_creator(creator)
-        x = feature_matrix([row])
+        return self.predict_many([creator])[0]
+
+    def predict_many(self, creators: list[dict[str, Any]]) -> list[PredictionOut]:
+        if not creators:
+            return []
+        rows = [features_from_catalog_creator(creator) for creator in creators]
+        x = feature_matrix(rows)
         import pandas as pd
 
         frame = pd.DataFrame(x, columns=FEATURE_NAMES)
-        log_pred = float(self.model.predict(frame)[0])
+        log_predictions = self.model.predict(frame)
+        try:
+            contrib_rows = self.model.booster_.predict(x, pred_contrib=True)
+        except Exception:
+            contrib_rows = None
+        return [
+            self._build_prediction(
+                row,
+                float(log_predictions[index]),
+                contrib_rows[index] if contrib_rows is not None else None,
+            )
+            for index, row in enumerate(rows)
+        ]
+
+    def _build_prediction(
+        self,
+        row: dict[str, float],
+        log_pred: float,
+        contrib: Any | None,
+    ) -> PredictionOut:
         log_lower = log_pred - self.conformal_quantile
         log_upper = log_pred + self.conformal_quantile
         predicted = max(0.0, math.expm1(log_pred))
@@ -109,7 +137,8 @@ class TrainedPredictor(Predictor):
 
         contributions: list[FeatureContribution] = []
         try:
-            contrib = self.model.booster_.predict(x, pred_contrib=True)[0]
+            if contrib is None:
+                raise ValueError("No batch contributions available")
             pairs = list(zip(FEATURE_NAMES, contrib[:-1], strict=False))
             pairs.sort(key=lambda item: abs(float(item[1])), reverse=True)
             for name, value in pairs[:4]:
