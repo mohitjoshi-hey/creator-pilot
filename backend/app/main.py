@@ -18,6 +18,7 @@ from app.schemas.campaign import (  # noqa: E402
     CampaignCreateRequest,
     CampaignOut,
     CampaignRefineRequest,
+    ConflictOverrideRequest,
     CreatorSearchResponse,
 )
 from app.services import llm  # noqa: E402
@@ -98,6 +99,23 @@ def search_campaign_creators(
 def refine_campaign(campaign_id: str, request: CampaignRefineRequest) -> CampaignOut:
     try:
         return _api_campaign(service.refine_campaign(campaign_id, request.sentence))
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Campaign not found") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post(
+    "/api/campaigns/{campaign_id}/conflicts/{creator_id}/override",
+    response_model=CampaignOut,
+)
+def override_conflict_cap(
+    campaign_id: str,
+    creator_id: str,
+    request: ConflictOverrideRequest,
+) -> CampaignOut:
+    try:
+        return _api_campaign(service.override_conflict(campaign_id, creator_id, request.confirm))
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="Campaign not found") from exc
     except ValueError as exc:
