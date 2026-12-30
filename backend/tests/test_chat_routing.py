@@ -450,7 +450,10 @@ def test_budget_usage_question_answers_instead_of_raising():
     assert reply.assistant_response.route == "answer_question"
     assert reply.assistant_response.changed == []
     message = reply.assistant_response.message
-    assert "uses ₹1,000,000 of its ₹1,000,000 budget" in message
+    revision = reply.current_revision
+    assert (
+        f"uses ₹{revision.allocated_inr:,.0f} of its ₹{revision.budget_inr:,.0f} budget" in message
+    )
     assert "unallocated" in message
     assert "SIMULATED" in message
 

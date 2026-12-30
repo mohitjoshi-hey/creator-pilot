@@ -14,16 +14,38 @@ from app.services.intent_parser import PRIORITY_KEYWORDS, keyword_matches
 def classify_content(creator: dict[str, Any]) -> str:
     category = creator.get("category_name", "Unknown")
     tags = creator.get("tags", [])
-    if tags:
-        return f"{category} ({', '.join(tags[:2])})"
-    return category
+    topic = str(creator.get("primary_topic", "other"))
+    confidence = float(creator.get("topic_confidence", 0.0) or 0.0)
+    base = f"{category} ({', '.join(tags[:2])})" if tags else str(category)
+    return f"{base} · topic: {topic} (confidence {confidence:.2f})"
 
 
 def assess_brand_relevance(
-    creator: dict[str, Any], priorities: list[str]
-) -> tuple[float, list[str]]:
+    creator: dict[str, Any],
+    priorities: list[str],
+    campaign_topics: list[str] | None = None,
+) -> tuple[float, list[str], str]:
+    topic = str(creator.get("primary_topic", "other"))
+    confidence = float(creator.get("topic_confidence", 0.0) or 0.0)
+    topics = [str(item) for item in (campaign_topics or []) if str(item).strip()]
+    if topics:
+        if topic in topics:
+            score = round(min(1.0, 0.7 + 0.3 * confidence), 2)
+            reason = (
+                f"Brand fit: primary topic '{topic}' matches campaign topic(s) "
+                f"{', '.join(topics)} (topic confidence {confidence:.0%})."
+            )
+            return score, [reason], reason
+        score = round(min(0.25, 0.1 + 0.15 * confidence), 2)
+        reason = (
+            f"Brand fit: primary topic '{topic}' is outside campaign topic(s) "
+            f"{', '.join(topics)} (topic confidence {confidence:.0%})."
+        )
+        return score, [reason], reason
+
     if not priorities:
-        return 0.5, ["No campaign priorities supplied; neutral brand-fit assumption."]
+        reason = "Brand fit: no campaign priorities or topics supplied; neutral assumption."
+        return 0.5, [reason], reason
     tags = [str(t).lower() for t in creator.get("tags", [])]
     haystack = " ".join([str(creator.get("category_name", "")).lower(), *tags])
     matched = []
@@ -40,10 +62,16 @@ def assess_brand_relevance(
         reasons.append(f"Matches priorities: {', '.join(matched)}.")
     if missed:
         reasons.append(f"Weaker/indirect match for: {', '.join(missed)}.")
-    return round(min(score, 1.0), 2), reasons
+    if not reasons:
+        reasons.append("Brand fit derived from category and tag match.")
+    return round(min(score, 1.0), 2), reasons, " ".join(reasons)
 
 
-def audit_creator(creator: dict[str, Any], priorities: list[str]) -> AuditorOut:
+def audit_creator(
+    creator: dict[str, Any],
+    priorities: list[str],
+    campaign_topics: list[str] | None = None,
+) -> AuditorOut:
     metrics_raw = creator.get("audit_metrics", {})
     metrics = {
         "median_growth_ratio_d0_to_d6": float(metrics_raw.get("median_growth_ratio_d0_to_d6", 1.0)),
@@ -67,7 +95,18 @@ def audit_creator(creator: dict[str, Any], priorities: list[str]) -> AuditorOut:
             f"({metrics['median_day_completeness_0_to_6']:.0%} of days 0-6 present). "
             "Data-quality flag for review."
         )
-    brand_score, brand_reasons = assess_brand_relevance(creator, priorities)
+    brand_score, brand_reasons, brand_fit_reason = assess_brand_relevance(
+        creator, priorities, campaign_topics
+    )
+    history_count = int(creator.get("history_count", 0))
+    observation_completeness = max(0.0, min(1.0, metrics["median_day_completeness_0_to_6"]))
+    history_completeness = min(1.0, history_count / 3.0)
+    data_completeness = round(0.7 * observation_completeness + 0.3 * history_completeness, 3)
+    data_completeness_note = (
+        f"{observation_completeness:.0%} of days 0-6 observed across "
+        f"{metrics['test_window_videos']} eligible test-window video(s); "
+        f"{history_count} earlier completed approximate day-7 outcome(s) available."
+    )
     review_required = bool(flags)
     assessment = (
         "Verify before paying: unusual pattern requires human review; no fraud conclusion is drawn."
@@ -76,10 +115,15 @@ def audit_creator(creator: dict[str, Any], priorities: list[str]) -> AuditorOut:
     )
     return AuditorOut(
         content_classification=classify_content(creator),
+        primary_topic=str(creator.get("primary_topic", "other")),
+        topic_confidence=float(creator.get("topic_confidence", 0.0) or 0.0),
         brand_relevance=brand_score,
         brand_relevance_reasons=brand_reasons,
+        brand_fit_reason=brand_fit_reason,
         flags=flags,
         review_required=review_required,
         assessment=assessment,
+        data_completeness=data_completeness,
+        data_completeness_note=data_completeness_note,
         metrics=metrics,
     )

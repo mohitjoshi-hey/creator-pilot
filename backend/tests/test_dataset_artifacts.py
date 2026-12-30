@@ -62,6 +62,8 @@ def test_demo_catalog_uses_pseudonymous_ids_and_aggregate_fields_only():
         "category_id",
         "category_name",
         "tags",
+        "primary_topic",
+        "topic_confidence",
         "subscribers",
         "median_duration_seconds",
         "median_title_chars",
@@ -72,9 +74,35 @@ def test_demo_catalog_uses_pseudonymous_ids_and_aggregate_fields_only():
     }
     ids = [creator["id"] for creator in creators]
     assert len(ids) == len(set(ids))
+    assert len(creators) > 1000
+    fixed_topics = {
+        "skincare",
+        "beauty",
+        "student life",
+        "study",
+        "tech",
+        "fitness",
+        "gaming",
+        "finance",
+        "food",
+        "travel",
+        "other",
+    }
+    classification = payload["topic_classification"]
+    assert set(classification["fixed_topics"]) == fixed_topics
+    llm_labelled = classification["llm_labelled_creators"]
+    assert classification["keyword_labelled_creators"] + llm_labelled == len(creators)
+    assert llm_labelled >= 0
+    assert (
+        "sandbox" in classification["llm_note"].lower()
+        or "gemini" in classification["llm_note"].lower()
+    )
+    assert sum(classification["topic_counts"].values()) == len(creators)
     for creator in creators:
         assert set(creator.keys()) == allowed_keys
         assert creator["id"].startswith("CP-")
+        assert creator["primary_topic"] in fixed_topics
+        assert 0.0 <= creator["topic_confidence"] <= 1.0
 
 
 def test_no_creator_names_or_channel_titles_in_committed_research():
