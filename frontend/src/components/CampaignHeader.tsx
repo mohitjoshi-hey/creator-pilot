@@ -1,12 +1,14 @@
-import {
-  ArrowRight,
-  CheckCircle2,
-  RefreshCw,
-  SlidersHorizontal,
-} from 'lucide-react'
-import { formatInr } from '../api'
+import { ArrowRight, CheckCircle2, RefreshCw, SlidersHorizontal } from 'lucide-react'
+import { formatInr, formatViews } from '../api'
 import type { CampaignOut } from '../types'
-import { Alert, Button, DarkTag, inputClass } from './ui'
+import {
+  ESTIMATE_DISCLOSURE,
+  PRICING_DISCLOSURE,
+  estimateMethodNote,
+  estimateTitle,
+  plainLanguage,
+} from '../lib/copy'
+import { Alert, Button, Panel, StatusTag, inputClass } from './ui'
 
 export function CampaignHeader({
   campaign,
@@ -26,62 +28,33 @@ export function CampaignHeader({
   error: string | null
 }) {
   const revision = campaign.current_revision
+  const selectedCount = revision.items.filter((item) => item.selected).length
   const approved = campaign.status === 'approved'
   const canRefine = !loading && refinement.trim().length > 0
 
   return (
-    <section className="cp-fade-in mb-6 overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03),0_28px_56px_-38px_rgba(15,23,42,0.45)]">
-      <div className="cp-ink-panel relative overflow-hidden px-5 py-5 sm:px-6 sm:py-6">
-        <div
-          className="cp-grid-lines pointer-events-none absolute inset-0 opacity-50"
-          style={{
-            maskImage: 'linear-gradient(to bottom right, black, transparent 82%)',
-            WebkitMaskImage: 'linear-gradient(to bottom right, black, transparent 82%)',
-          }}
-          aria-hidden="true"
-        />
-        <div className="relative flex flex-wrap items-start justify-between gap-4">
+    <Panel className="cp-fade-in mb-5">
+      <div className="p-4 sm:p-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
-            <div className="cp-eyebrow flex items-center gap-2 text-indigo-200/80">
-              <span className="h-1.5 w-1.5 rounded-full bg-indigo-400" aria-hidden="true" />
-              Campaign workspace
+            <div className="text-xs font-medium text-slate-500">
+              Current plan · Revision v{revision.version}
             </div>
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              <h1 className="text-xl font-semibold tracking-[-0.03em] text-white sm:text-2xl">
-                Campaign revision v{revision.version}
-              </h1>
-              <DarkTag tone={approved ? 'success' : 'neutral'}>
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+              <h2 className="text-xl font-semibold tracking-[-0.02em] text-slate-950">
+                {campaign.parsed.brief.product || 'Campaign plan'}
+              </h2>
+              <StatusTag tone={approved ? 'success' : 'neutral'}>
                 {approved ? 'Approved' : 'Draft'}
-              </DarkTag>
-              <DarkTag tone={revision.predictor_mode === 'dummy' ? 'danger' : 'accent'}>
-                {revision.prediction_label}
-              </DarkTag>
+              </StatusTag>
+              <StatusTag tone={campaign.predictor_mode === 'dummy' ? 'danger' : 'accent'}>
+                {estimateTitle(campaign.predictor_mode, revision.prediction_label)}
+              </StatusTag>
+              <StatusTag tone="warning">Simulated prices</StatusTag>
             </div>
-            <dl className="mt-5 grid grid-cols-2 gap-x-6 gap-y-3 text-xs sm:grid-cols-4">
-              <div>
-                <dt className="cp-eyebrow text-white/50">Budget</dt>
-                <dd className="mt-1 font-medium tabular-nums text-white/90">
-                  {formatInr(revision.budget_inr)}
-                </dd>
-              </div>
-              <div>
-                <dt className="cp-eyebrow text-white/50">Allocated</dt>
-                <dd className="mt-1 font-medium tabular-nums text-white/90">
-                  {formatInr(revision.allocated_inr)}
-                </dd>
-              </div>
-              <div>
-                <dt className="cp-eyebrow text-white/50">Prices</dt>
-                <dd className="mt-1 font-medium text-white/90">{revision.pricing_label}</dd>
-              </div>
-              <div>
-                <dt className="cp-eyebrow text-white/50">As of</dt>
-                <dd className="mt-1 font-medium text-white/90">{campaign.as_of_date}</dd>
-              </div>
-            </dl>
             {revision.change_summary && (
-              <p className="mt-4 max-w-3xl border-l-2 border-indigo-400/40 pl-3 text-xs leading-5 text-slate-300/80">
-                {revision.change_summary}
+              <p className="mt-2 max-w-3xl text-sm leading-5 text-slate-500">
+                {plainLanguage(revision.change_summary)}
               </p>
             )}
           </div>
@@ -92,15 +65,49 @@ export function CampaignHeader({
             className="w-full sm:w-auto"
           >
             <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-            {approved ? 'Approved' : 'Approve plan'}
+            {approved ? 'Plan approved' : 'Approve plan'}
           </Button>
         </div>
+
+        <dl className="mt-5 grid grid-cols-2 gap-x-6 gap-y-4 border-t border-slate-100 pt-4 sm:grid-cols-4">
+          <div>
+            <dt className="text-xs text-slate-500">Campaign budget</dt>
+            <dd className="mt-1 font-semibold tabular-nums text-slate-950">
+              {formatInr(revision.budget_inr)}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs text-slate-500">Planned spend (simulated)</dt>
+            <dd className="mt-1 font-semibold tabular-nums text-slate-950">
+              {formatInr(revision.allocated_inr)}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs text-slate-500">Estimated total views</dt>
+            <dd className="mt-1 font-semibold tabular-nums text-slate-950">
+              {formatViews(revision.predicted_total_views)}
+            </dd>
+            <div className="mt-0.5 text-[11px] leading-4 text-slate-500">
+              80% bound sum {formatViews(revision.lower_total_views)} –{' '}
+              {formatViews(revision.upper_total_views)}
+            </div>
+          </div>
+          <div>
+            <dt className="text-xs text-slate-500">Selected creators</dt>
+            <dd className="mt-1 font-semibold tabular-nums text-slate-950">{selectedCount}</dd>
+          </div>
+        </dl>
+
+        <p className="mt-3 text-xs leading-5 text-slate-500">
+          {estimateMethodNote(campaign.predictor_mode, revision.prediction_label)}{' '}
+          {ESTIMATE_DISCLOSURE} {PRICING_DISCLOSURE}
+        </p>
       </div>
 
       {campaign.approval_message && (
-        <div className="border-b border-slate-200/80 px-4 py-3 sm:px-6">
+        <div className="border-t border-slate-100 px-4 py-3 sm:px-5">
           <Alert tone="success" title="Plan approved">
-            {campaign.approval_message}
+            {plainLanguage(campaign.approval_message)}
           </Alert>
         </div>
       )}
@@ -110,43 +117,41 @@ export function CampaignHeader({
           event.preventDefault()
           if (canRefine) onRefine(refinement)
         }}
-        className="px-4 py-4 sm:px-6 sm:py-5"
+        className="border-t border-slate-100 p-4 sm:p-5"
       >
-        <div className="flex items-start gap-3">
-          <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-600">
-            <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
-          </span>
+        <div className="flex items-start gap-2.5">
+          <SlidersHorizontal className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
           <div className="min-w-0">
             <label
               htmlFor="refinement-sentence"
-              className="text-sm font-semibold tracking-[-0.01em] text-slate-900"
+              className="text-sm font-semibold text-slate-900"
             >
               Refine this plan or ask a question
             </label>
             <p className="mt-0.5 text-xs leading-5 text-slate-500">
-              Change the brief in plain language or ask a question about the current plan. Plan
-              changes create a new revision; questions do not. Chat messages never approve a
-              plan — use the Approve plan button.
+              Change the budget, priorities or creator rules in plain language, or ask about the
+              current plan. Plan changes create a new revision; questions do not. Chat messages
+              never approve a plan.
             </p>
           </div>
         </div>
-        <div className="mt-3 flex flex-col gap-2 md:flex-row">
+        <div className="mt-3 flex flex-col gap-2 sm:flex-row">
           <input
             id="refinement-sentence"
             value={refinement}
             onChange={(event) => onRefinementChange(event.target.value)}
             disabled={loading}
             maxLength={2000}
-            placeholder="e.g. Cut to ₹6 lakh / No gaming creators / Why not CP-012? / Why did you choose this one?"
+            placeholder="e.g. Reduce to ₹6 lakh / Exclude gaming creators / Why not CP-012? / Why this creator?"
             className={`flex-1 ${inputClass}`}
           />
-          <Button type="submit" variant="secondary" disabled={!canRefine} className="shrink-0">
+          <Button type="submit" variant="primary" disabled={!canRefine} className="shrink-0">
             {loading ? (
               <RefreshCw className="h-4 w-4 animate-spin" aria-hidden="true" />
             ) : (
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             )}
-            Send message
+            Send
           </Button>
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -155,9 +160,8 @@ export function CampaignHeader({
             variant="secondary"
             disabled={loading || revision.budget_inr <= 600_000}
             onClick={() => onRefine('Cut to ₹6 lakh.')}
-            className="border-indigo-200 bg-indigo-50/60 text-indigo-700 hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-800"
           >
-            Demo: cut to ₹6 lakh
+            Reduce budget to ₹6 lakh
           </Button>
           <Button
             size="sm"
@@ -173,11 +177,8 @@ export function CampaignHeader({
             disabled={loading}
             onClick={() => onRefine('No gaming creators.')}
           >
-            No gaming creators
+            Exclude gaming creators
           </Button>
-          <span className="text-xs text-slate-500">
-            Plan changes create a revision; questions are answered from computed values.
-          </span>
         </div>
         {error && (
           <Alert tone="danger" title="Could not update the plan" className="mt-3">
@@ -185,6 +186,6 @@ export function CampaignHeader({
           </Alert>
         )}
       </form>
-    </section>
+    </Panel>
   )
 }
