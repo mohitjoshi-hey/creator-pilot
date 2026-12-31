@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { ChevronDown, ChevronUp, GitCompareArrows, Search, ShieldAlert } from 'lucide-react'
 import { formatInr, formatViews, searchCampaignCreators } from '../api'
 import type {
+  AgentEffectOut,
   CampaignOut,
   CreatorPlanItem,
   CreatorSearchResponse,
@@ -9,6 +10,7 @@ import type {
 } from '../types'
 import {
   REVIEW_DISCLOSURE,
+  agentInputLabel,
   estimateShortLabel,
   plainLanguage,
   selectionStatusLabel,
@@ -30,15 +32,28 @@ function historyLabel(item: CreatorPlanItem): string {
   return 'No usable history'
 }
 
+function effectsForCreator(effects: AgentEffectOut[], creatorId: string): AgentEffectOut[] {
+  return effects.filter(
+    (effect) =>
+      effect.allocation_changes.some((change) => change.creator_id === creatorId) ||
+      effect.creators_added_without_agent.includes(creatorId) ||
+      effect.creators_dropped_without_agent.includes(creatorId),
+  )
+}
+
 function CreatorRow({
   item,
   busy,
+  agentEffects,
+  disagreementRule,
   onExclude,
   onInclude,
   onOverrideConflict,
 }: {
   item: CreatorPlanItem
   busy: boolean
+  agentEffects: AgentEffectOut[]
+  disagreementRule: string
   onExclude: (id: string) => void
   onInclude: (id: string) => void
   onOverrideConflict: (id: string) => void
@@ -47,6 +62,7 @@ function CreatorRow({
   const [confirmingOverride, setConfirmingOverride] = useState(false)
   const blocked = item.selection_status === 'blocked_by_conflict_cap'
   const needsReview = item.auditor.review_required
+  const affectedEffects = effectsForCreator(agentEffects, item.creator_id)
 
   return (
     <div
@@ -184,6 +200,12 @@ function CreatorRow({
                 : ''}
             </StatusTag>
           )}
+          {affectedEffects.map((effect) => (
+            <StatusTag key={effect.agent} tone="accent">
+              {agentInputLabel(effect.agent)} affects this pick
+            </StatusTag>
+          ))}
+          {item.conflict.active && <StatusTag tone="warning">Agents disagree · payment hold</StatusTag>}
         </div>
       </div>
 
@@ -354,6 +376,76 @@ function CreatorRow({
             </div>
           </div>
 
+          {(affectedEffects.length > 0 || item.conflict.active || needsReview) && (
+            <div className="rounded-md border border-slate-200 bg-white p-4 md:col-span-2">
+              <div className="text-xs font-medium text-slate-500">
+                Agent effects and disagreements
+              </div>
+              {affectedEffects.length > 0 ? (
+                <ul className="mt-2 space-y-2.5 text-sm leading-5 text-slate-700">
+                  {affectedEffects.map((effect) => {
+                    const change = effect.allocation_changes.find(
+                      (entry) => entry.creator_id === item.creator_id,
+                    )
+                    return (
+                      <li key={effect.agent} className="border-b border-slate-100 pb-2.5 last:border-b-0 last:pb-0">
+                        <div className="font-medium text-slate-900">
+                          {agentInputLabel(effect.agent)}
+                        </div>
+                        <p className="mt-0.5 text-xs leading-5 text-slate-600">
+                          {plainLanguage(effect.summary)}
+                        </p>
+                        <p className="mt-0.5 text-xs leading-5 text-slate-500">
+                          Without this input: {plainLanguage(effect.without_agent_assumption)}
+                        </p>
+                        {change && (
+                          <p className="mt-0.5 text-xs tabular-nums text-slate-700">
+                            Allocation with this input {formatInr(change.with_agent_inr)} → without
+                            it {formatInr(change.without_agent_inr)} (SIMULATED)
+                          </p>
+                        )}
+                        {effect.creators_added_without_agent.includes(item.creator_id) && (
+                          <p className="mt-0.5 text-xs text-slate-600">
+                            Would be added to the plan without this input.
+                          </p>
+                        )}
+                        {effect.creators_dropped_without_agent.includes(item.creator_id) && (
+                          <p className="mt-0.5 text-xs text-slate-600">
+                            Would drop out of the plan without this input.
+                          </p>
+                        )}
+                      </li>
+                    )
+                  })}
+                </ul>
+              ) : (
+                <p className="mt-2 text-xs leading-5 text-slate-600">
+                  No other agent comparison changes this pick.
+                </p>
+              )}
+              {item.conflict.active && (
+                <div className="mt-3 border-t border-amber-200 pt-3 text-xs leading-5 text-amber-950">
+                  <div className="font-medium">Why the agents disagree on this pick</div>
+                  <p className="mt-1">
+                    {plainLanguage(disagreementRule || item.conflict.rule || '')}
+                  </p>
+                  {item.conflict.evidence.length > 0 && (
+                    <ul className="mt-1.5 list-disc space-y-0.5 pl-4">
+                      {item.conflict.evidence.map((evidence) => (
+                        <li key={evidence}>{plainLanguage(evidence)}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+              {needsReview && !item.conflict.active && (
+                <p className="mt-2 text-xs leading-5 text-slate-600">
+                  Quality review flag only: a prompt for human review, not an accusation.
+                </p>
+              )}
+            </div>
+          )}
+
           <div className="rounded-md border border-slate-200 bg-white p-4 md:col-span-2">
             <div className="text-xs font-medium text-slate-500">Recommendation summary</div>
             <dl className="mt-3 grid gap-3 text-sm md:grid-cols-2">
@@ -395,7 +487,15 @@ function CreatorRow({
   )
 }
 
-function WhyNotPanel({ whyNot }: { whyNot: WhyNotItem[] }) {
+function WhyNotPanel({
+  whyNot,
+  poolSize,
+  selectedCount,
+}: {
+  whyNot: WhyNotItem[]
+  poolSize: number
+  selectedCount: number
+}) {
   const [selectedId, setSelectedId] = useState('')
   const active = whyNot.find((item) => item.creator_id === selectedId) ?? whyNot[0] ?? null
 
@@ -408,8 +508,8 @@ function WhyNotPanel({ whyNot }: { whyNot: WhyNotItem[] }) {
         />
         <div className="mt-3">
           <EmptyState
-            title="Every creator in the catalog is selected"
-            description="There are no unselected alternatives to explain in this revision."
+            title="No ranked alternatives listed"
+            description={`This revision considered ${poolSize} creators and selected ${selectedCount}. Others may be filtered out by campaign relevance or constraints, so they are not ranked as alternatives here.`}
           />
         </div>
       </Panel>
@@ -710,6 +810,8 @@ export function CreatorsTab({
               key={item.creator_id}
               item={item}
               busy={busy}
+              agentEffects={revision.agent_effects}
+              disagreementRule={revision.disagreement_rule}
               onExclude={onExclude}
               onInclude={onInclude}
               onOverrideConflict={onOverrideConflict}
@@ -718,7 +820,11 @@ export function CreatorsTab({
         )}
       </Panel>
 
-      <WhyNotPanel whyNot={revision.explanations.why_not} />
+      <WhyNotPanel
+        whyNot={revision.explanations.why_not}
+        poolSize={revision.pool_size}
+        selectedCount={revision.items.filter((item) => item.selected).length}
+      />
     </div>
   )
 }

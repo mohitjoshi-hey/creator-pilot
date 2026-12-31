@@ -246,8 +246,8 @@ export function HistoryTab({ campaign }: { campaign: CampaignOut }) {
         {givenUp.opportunity_cost.length === 0 ? (
           <div className="mt-4">
             <EmptyState
-              title="No unselected alternatives"
-              description="All eligible creators are selected in this revision."
+              title="No opportunity-cost alternatives listed"
+              description={`This revision considered ${revision.pool_size} creators and selected ${revision.selected_creator_ids.length}. Others may be filtered out by campaign relevance or constraints rather than ranked as alternatives.`}
             />
           </div>
         ) : (
