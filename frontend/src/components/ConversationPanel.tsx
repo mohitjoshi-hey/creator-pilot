@@ -46,9 +46,8 @@ export function ConversationPanel({
     .join(' · ')
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 lg:left-[240px]">
-      <div className="pointer-events-auto border-t border-slate-200 bg-white/95 px-0 shadow-[0_-8px_30px_rgba(15,23,42,0.08)] backdrop-blur">
-        <div className="mx-auto w-full max-w-[1240px] px-4 py-3 sm:px-6 lg:px-8">
+    <div className="pointer-events-auto border-t border-slate-200 bg-white/95 px-0 shadow-[0_-8px_30px_rgba(15,23,42,0.08)] backdrop-blur">
+      <div className="mx-auto w-full max-w-[1240px] px-4 py-3 sm:px-6 lg:px-8">
           {!collapsed && (hasReply || error) && (
             <div className="mb-3 max-h-[36vh] overflow-y-auto pr-1">
               {hasReply && (
@@ -161,7 +160,6 @@ export function ConversationPanel({
               </Button>
             </div>
           </form>
-        </div>
       </div>
     </div>
   )
