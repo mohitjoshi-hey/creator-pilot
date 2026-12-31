@@ -13,6 +13,11 @@ from app.core.config import (
     INTERVAL_LEVEL,
     MODEL_ARTIFACT_PATH,
 )
+from app.ml.blend import (
+    DEFAULT_BLEND_WEIGHT,
+    apply_blend,
+    recent_average_log1p_from_creator,
+)
 from app.ml.features import FEATURE_NAMES, feature_matrix, features_from_catalog_creator
 from app.schemas.campaign import FeatureContribution, PredictionOut
 
@@ -97,6 +102,9 @@ class TrainedPredictor(Predictor):
         self.conformal_quantile = float(artifact["conformal_quantile"])
         self.metadata = artifact.get("metadata", {})
         self.global_importance = artifact.get("global_importance", {})
+        blend = artifact.get("blend") or {}
+        raw_weight = blend.get("weight", self.metadata.get("blend_weight", DEFAULT_BLEND_WEIGHT))
+        self.blend_weight = float(raw_weight)
 
     def predict(self, creator: dict[str, Any]) -> PredictionOut:
         return self.predict_many([creator])[0]
@@ -114,20 +122,33 @@ class TrainedPredictor(Predictor):
             contrib_rows = self.model.booster_.predict(x, pred_contrib=True)
         except Exception:
             contrib_rows = None
-        return [
-            self._build_prediction(
-                row,
+        predictions: list[PredictionOut] = []
+        for index, (row, creator) in enumerate(zip(rows, creators, strict=True)):
+            history_count = int(creator.get("history_count", 0) or 0)
+            recent_log = recent_average_log1p_from_creator(creator)
+            log_pred = apply_blend(
                 float(log_predictions[index]),
-                contrib_rows[index] if contrib_rows is not None else None,
+                recent_log,
+                history_count,
+                weight_for_history=self.blend_weight,
             )
-            for index, row in enumerate(rows)
-        ]
+            predictions.append(
+                self._build_prediction(
+                    row,
+                    log_pred,
+                    contrib_rows[index] if contrib_rows is not None else None,
+                    blended=history_count > 0 and recent_log is not None and self.blend_weight > 0,
+                )
+            )
+        return predictions
 
     def _build_prediction(
         self,
         row: dict[str, float],
         log_pred: float,
         contrib: Any | None,
+        *,
+        blended: bool = False,
     ) -> PredictionOut:
         log_lower = log_pred - self.conformal_quantile
         log_upper = log_pred + self.conformal_quantile
@@ -177,6 +198,12 @@ class TrainedPredictor(Predictor):
                 "Trained on Candidate B with an APPROXIMATE day-7 proxy, not verified day-7 views.",
                 "Subscriber counts were captured after upload, not at a historical "
                 "as-of-upload snapshot.",
+                (
+                    f"Point estimate blends the model with the creator's recent completed-post "
+                    f"average in log1p space (w={self.blend_weight:.2f} when history exists; "
+                    "model only at n=0)."
+                    + (" This creator's point estimate uses that blend." if blended else "")
+                ),
                 "80% intervals are split-conformal on the calibration period; coverage "
                 "on a later test period is reported honestly.",
             ],
