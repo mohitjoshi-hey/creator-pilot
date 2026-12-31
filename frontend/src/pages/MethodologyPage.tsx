@@ -112,8 +112,8 @@ export function MethodologyPage({
             </p>
             <p>
               <span className="font-medium text-slate-900">Model.</span> The base model is a
-              LightGBM regressor trained on chronological train/calibration/test splits with
-              purge gaps and no future information in features. Inputs are subscriber count,
+              gradient-boosted tree model trained on chronological train/validation/test splits
+              with gaps between periods and no future information in features. Inputs are subscriber count,
               video duration, missing-duration flag, category, title length and title word count.
               Title text is not used, and target views or same-period sibling outcomes are
               excluded. Subscriber counts were captured in the same crawl as the first view
@@ -121,15 +121,15 @@ export function MethodologyPage({
             </p>
             <p>
               <span className="font-medium text-slate-900">History-aware blend.</span> When a
-              creator has completed earlier outcomes, the model estimate is blended in log space
-              with the mean of up to five recent earlier outcomes using weight 0.40; with zero
+              creator has completed earlier outcomes, the model estimate is combined with the mean of up to five recent earlier outcomes using a 40% weight on
+              the creator's recent average and 60% on the model estimate; with zero
               usable history the model estimate is used alone. Fewer than three completed earlier
               outcomes is treated as limited or insufficient history.
             </p>
             <p>
               <span className="font-medium text-slate-900">Uncertainty range.</span> The 80%
-              prediction interval uses split-conformal calibration. It describes uncertainty for
-              a single creator estimate; the campaign total range shown in the app is a plain sum
+              prediction interval uses a calibration step that measures historical error sizes. It describes
+              uncertainty for a single creator estimate; the campaign total range shown in the app is a plain sum
               of per-creator bounds, not a joint 80% campaign interval. Interval coverage varies
               by how much history is available.
             </p>
@@ -142,25 +142,25 @@ export function MethodologyPage({
               </div>
               <dl className="mt-3 text-sm">
                 <EvalRow
-                  label="MAE (log1p), blended model vs recent-creator-average baseline"
+                  label="Average error (log-scaled), blended model vs recent-creator-average baseline"
                   value="1.376 vs 1.571"
                 />
-                <EvalRow label="RMSE (log1p), blended model" value="1.764" />
+                <EvalRow label="Typical error size (log-scaled), blended model" value="1.764" />
                 <EvalRow label="80% interval coverage overall" value="83.0%" />
                 <EvalRow
                   label="Coverage: no usable history · 1–2 earlier outcomes · ≥3 earlier outcomes"
                   value="78.4% · 91.0% · 88.0%"
                 />
                 <EvalRow
-                  label="MAE with no usable history (n = 3,385)"
+                  label="Average error with no usable history (n = 3,385)"
                   value="1.523"
                 />
                 <EvalRow
-                  label="MAE with 1–2 earlier outcomes: blended vs recent-average"
+                  label="Average error with 1–2 earlier outcomes: blended vs recent-average"
                   value="1.118 vs 1.035 (baseline better)"
                 />
                 <EvalRow
-                  label="MAE with ≥3 earlier outcomes: blended vs recent-average"
+                  label="Average error with ≥3 earlier outcomes: blended vs recent-average"
                   value="1.221 vs 1.258"
                 />
               </dl>
@@ -169,7 +169,7 @@ export function MethodologyPage({
                 view-count dispersion. The blend was fixed before the final test run using a small
                 calibration set; it loses to the simple recent-average baseline for creators with
                 only 1–2 earlier outcomes, and calibration coverage is not equal across history
-                groups. A fixed-sample language-model guessing baseline (n = 60) had MAE 1.729
+                groups. A fixed-sample language-model guessing baseline (n = 60) had average error 1.729
                 versus 1.341 for the blended model on the same sample.
               </p>
             </div>
@@ -200,9 +200,9 @@ export function MethodologyPage({
               {backtest && (
                 <>
                   {' '}
-                  For this snapshot: mean model MAE {backtest.mean_model_mae_log1p.toFixed(4)} vs
-                  naive {backtest.mean_naive_mae_log1p.toFixed(4)} (log1p); model lower-error
-                  wins {backtest.model_wins} vs naive {backtest.naive_wins}.
+                  For this snapshot: mean model average error {backtest.mean_model_mae_log1p.toFixed(4)} vs
+                  simple baseline {backtest.mean_naive_mae_log1p.toFixed(4)} (log-scaled); model
+                  lower-error wins {backtest.model_wins} vs naive {backtest.naive_wins}.
                 </>
               )}{' '}
               Backtest windows end on or before the as-of date.
@@ -228,8 +228,8 @@ export function MethodologyPage({
 
           <Section title="Budget allocation and pricing">
             <p>
-              Creator selection and budget allocation are solved in Python with a mixed-integer
-              linear optimisation model (PuLP). Constraints include the campaign budget, minimum
+              Creator selection and budget allocation are solved in Python with a budget optimiser
+              that searches for the best combination under your constraints. Constraints include the campaign budget, minimum
               creator count, maximum share per creator, mandatory and excluded creators, things
               to avoid, relevance filtering and payment holds. Priority and topic signals adjust
               planning weights within bounded limits; they do not alter displayed view estimates.

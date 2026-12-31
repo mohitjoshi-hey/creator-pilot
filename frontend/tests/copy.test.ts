@@ -27,6 +27,13 @@ test('backend prose is softened while keeping material limitations visible', () 
   )
 })
 
+test('technical model and optimiser jargon is replaced with plain words', () => {
+  assert.equal(
+    plainLanguage('MAE and RMSE in log1p space from split-conformal intervals via PuLP'),
+    'average error and typical error in log-scaled space from calibrated intervals via budget optimiser',
+  )
+})
+
 test('technical status and input names map to plain labels', () => {
   assert.equal(timingStatusLabel('rising_into_go_live'), 'Rising into go-live')
   assert.equal(agentInputLabel('trend_scout'), 'Topic trends')

@@ -37,6 +37,12 @@ export function plainLanguage(text: string): string {
     .replaceAll('MODEL (APPROXIMATE DAY-7 PROXY)', 'estimated views (approximate day-7 proxy)')
     .replaceAll('APPROXIMATE DAY-7 PROXY', 'approximate day-7 proxy')
     .replaceAll('SIMULATED', 'simulated')
+    .replace(/\bsplit-conformal\b/gi, 'calibrated')
+    .replace(/\bconformal\b/gi, 'calibrated')
+    .replace(/\blog1p\b/gi, 'log-scaled')
+    .replace(/\bMAE\b/g, 'average error')
+    .replace(/\bRMSE\b/g, 'typical error')
+    .replace(/\bPuLP\b/g, 'budget optimiser')
 }
 
 export function timingStatusLabel(status: string): string {
