@@ -22,6 +22,7 @@ export interface AssistantResponse {
   understood: string
   changed: string[]
   approved: boolean
+  fallback_notice?: string
 }
 
 export interface ParsedIntent {
@@ -429,8 +430,11 @@ export interface HealthOut {
   status: string
   as_of_date: string
   predictor_mode: string
+  trained_model?: boolean
   prediction_label: string
   pricing_label: string
   llm_available: boolean
   llm_model?: string
+  llm_quota_limited?: boolean
+  llm_fallback_notice?: string
 }

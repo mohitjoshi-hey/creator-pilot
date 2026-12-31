@@ -6,7 +6,7 @@ import {
   understandingSourceLabel,
 } from '../lib/assistantSource'
 import { plainLanguage } from '../lib/copy'
-import { StatusTag } from './ui'
+import { Alert, StatusTag } from './ui'
 
 const ROUTE_LABEL: Record<AssistantResponse['route'], string> = {
   change_plan: 'Plan updated',
@@ -63,6 +63,12 @@ export function AssistantReply({
               </StatusTag>
             </div>
           </div>
+
+          {response.fallback_notice && (
+            <Alert tone="warning" className="mt-3">
+              {response.fallback_notice}
+            </Alert>
+          )}
 
           <div className="mt-3 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs leading-5 text-slate-600">
             <div className="font-medium text-slate-700">What I understood</div>
