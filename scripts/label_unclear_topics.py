@@ -3,8 +3,10 @@
 This script reads only the temporary git-ignored title export, never the raw
 pickle. It writes a resumable checkpoint containing only pseudonymous creator ID,
 topic label and confidence. Titles are never printed, logged or saved in the
-checkpoint. Once every exported creator is labelled and the optional random
-accuracy re-check finishes, the temporary title file is deleted.
+checkpoint. Once every exported creator is labelled and the optional Gemini
+self-consistency recheck finishes, the temporary title file is deleted. That
+recheck compares Gemini with itself on the same titles; it is not ground-truth
+accuracy.
 """
 
 from __future__ import annotations
@@ -445,7 +447,8 @@ def main(argv: list[str] | None = None) -> int:
     if stats["audit"]:
         audit = stats["audit"]
         print(
-            f"Random accuracy check: {audit['agreed']}/{audit['checked']} agreed "
+            f"Gemini self-consistency recheck (same model, not ground-truth accuracy): "
+            f"{audit['agreed']}/{audit['checked']} agreed "
             f"(agreement rate {audit['agreement_rate']})"
         )
         if audit["disagreement_examples"]:

@@ -796,7 +796,9 @@ def main() -> int:
                 ]
                 jumps.extend(ratios)
         # Only completed approximate day-7 windows strictly before the as-of date.
-        hist = [logv for d0n, logv in exact_history.get(cid, []) if d0n + 6 < as_of_n]
+        hist_entries = sorted(exact_history.get(cid, []), key=lambda item: item[0])
+        hist = [logv for d0n, logv in hist_entries if d0n + 6 < as_of_n]
+        recent_hist = hist[-5:]
         durations_clean = [r["duration"] for r in rows if r["duration"] is not None]
         topic, topic_confidence = keyword_labels[cid]
         creators.append(
@@ -816,6 +818,9 @@ def main() -> int:
                 "history_count": len(hist),
                 "history_avg_log1p_views": float(np.mean(hist)) if hist else None,
                 "history_avg_views_proxy": float(np.expm1(np.mean(hist))) if hist else None,
+                "history_recent_avg_views_proxy": float(np.expm1(np.mean(recent_hist)))
+                if recent_hist
+                else None,
                 "audit_metrics": {
                     "median_growth_ratio_d0_to_d6": float(np.median(growth_ratios)),
                     "max_day_over_day_jump": float(max(jumps)) if jumps else 1.0,
@@ -898,6 +903,9 @@ def main() -> int:
                 "history_count": c["history_count"],
                 "history_avg_views_proxy": round(c["history_avg_views_proxy"], 1)
                 if c["history_avg_views_proxy"] is not None
+                else None,
+                "history_recent_avg_views_proxy": round(c["history_recent_avg_views_proxy"], 6)
+                if c["history_recent_avg_views_proxy"] is not None
                 else None,
                 "audit_metrics": {
                     "median_growth_ratio_d0_to_d6": round(

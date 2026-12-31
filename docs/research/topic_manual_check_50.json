@@ -1,0 +1,374 @@
+{
+  "as_of_date": "2024-12-10",
+  "status": "pending_manual_review",
+  "sample_size": 50,
+  "seed": 20261231,
+  "sample_design": "Deterministic stratified sample across the 11 fixed topics (minimum 2 per topic when available; remaining slots allocated proportionally). This is a manual checking sample, not a representative accuracy estimate.",
+  "instructions": "Open the git-ignored titles file listed below, compare each creator's titles with assigned_topic, then fill manual_topic and manual_correct (true/false) or report disagreements with pseudonymous creator IDs only. Never copy titles or channel names into committed docs, UI, API logs or chat reports.",
+  "titles_file_gitignored": "backend/data/processed/topic_manual_check_titles_50.json",
+  "topics": [
+    "skincare",
+    "beauty",
+    "student life",
+    "study",
+    "tech",
+    "fitness",
+    "gaming",
+    "finance",
+    "food",
+    "travel",
+    "other"
+  ],
+  "entries": [
+    {
+      "creator_id": "CP-053",
+      "assigned_topic": "beauty",
+      "confidence": 0.95,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-064",
+      "assigned_topic": "other",
+      "confidence": 0.8,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-078",
+      "assigned_topic": "travel",
+      "confidence": 0.4,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-094",
+      "assigned_topic": "tech",
+      "confidence": 1.0,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-222",
+      "assigned_topic": "other",
+      "confidence": 0.6,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-255",
+      "assigned_topic": "skincare",
+      "confidence": 0.7,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-285",
+      "assigned_topic": "fitness",
+      "confidence": 0.9,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-366",
+      "assigned_topic": "skincare",
+      "confidence": 0.8,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-522",
+      "assigned_topic": "travel",
+      "confidence": 1.0,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-655",
+      "assigned_topic": "fitness",
+      "confidence": 0.7,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-705",
+      "assigned_topic": "gaming",
+      "confidence": 1.0,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-831",
+      "assigned_topic": "food",
+      "confidence": 1.0,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-847",
+      "assigned_topic": "study",
+      "confidence": 0.8,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-850",
+      "assigned_topic": "beauty",
+      "confidence": 0.6,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-919",
+      "assigned_topic": "tech",
+      "confidence": 0.99,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-934",
+      "assigned_topic": "student life",
+      "confidence": 0.7,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-936",
+      "assigned_topic": "other",
+      "confidence": 0.8,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-991",
+      "assigned_topic": "gaming",
+      "confidence": 0.8,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-1062",
+      "assigned_topic": "student life",
+      "confidence": 0.86,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-1095",
+      "assigned_topic": "other",
+      "confidence": 0.9,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-1119",
+      "assigned_topic": "finance",
+      "confidence": 0.8,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-1129",
+      "assigned_topic": "other",
+      "confidence": 0.8,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-1194",
+      "assigned_topic": "gaming",
+      "confidence": 1.0,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-1254",
+      "assigned_topic": "food",
+      "confidence": 0.85,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-1297",
+      "assigned_topic": "food",
+      "confidence": 1.0,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-1352",
+      "assigned_topic": "finance",
+      "confidence": 1.0,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-1376",
+      "assigned_topic": "tech",
+      "confidence": 0.9,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-1418",
+      "assigned_topic": "tech",
+      "confidence": 1.0,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-1527",
+      "assigned_topic": "skincare",
+      "confidence": 0.7,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-1557",
+      "assigned_topic": "gaming",
+      "confidence": 0.9,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-1613",
+      "assigned_topic": "study",
+      "confidence": 0.8,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-1672",
+      "assigned_topic": "student life",
+      "confidence": 0.9,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-1674",
+      "assigned_topic": "travel",
+      "confidence": 0.6,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-1700",
+      "assigned_topic": "other",
+      "confidence": 0.8,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-1719",
+      "assigned_topic": "gaming",
+      "confidence": 1.0,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-1754",
+      "assigned_topic": "tech",
+      "confidence": 1.0,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-1755",
+      "assigned_topic": "other",
+      "confidence": 0.8,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-2035",
+      "assigned_topic": "other",
+      "confidence": 0.7,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-2099",
+      "assigned_topic": "other",
+      "confidence": 0.8,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-2119",
+      "assigned_topic": "fitness",
+      "confidence": 0.9,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-2125",
+      "assigned_topic": "study",
+      "confidence": 1.0,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-2262",
+      "assigned_topic": "gaming",
+      "confidence": 1.0,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-2278",
+      "assigned_topic": "gaming",
+      "confidence": 0.6,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-2343",
+      "assigned_topic": "finance",
+      "confidence": 1.0,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-2377",
+      "assigned_topic": "beauty",
+      "confidence": 0.7,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-2409",
+      "assigned_topic": "other",
+      "confidence": 0.9,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-2413",
+      "assigned_topic": "travel",
+      "confidence": 0.6,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-2425",
+      "assigned_topic": "other",
+      "confidence": 0.9,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-2460",
+      "assigned_topic": "other",
+      "confidence": 0.9,
+      "manual_topic": null,
+      "manual_correct": null
+    },
+    {
+      "creator_id": "CP-2617",
+      "assigned_topic": "fitness",
+      "confidence": 0.5,
+      "manual_topic": null,
+      "manual_correct": null
+    }
+  ]
+}
