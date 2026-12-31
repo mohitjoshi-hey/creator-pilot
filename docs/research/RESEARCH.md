@@ -1,11 +1,13 @@
 # Creator Pilot — Research Synthesis
 
-As-of date: **2024-12-10**. This document consolidates the committed measured
-research for Creator Pilot. It contains no invented numbers; every value is
-taken from `docs/research/dataset_validation.json`,
-`docs/research/model_eval.json` or `docs/research/llm_baseline.json`. Full
-narrative results are in `docs/REPORT.md`; pricing diagnostics are in
-`docs/DIAGNOSIS.md`.
+As-of date: **2024-12-10**. Last updated: **2026-12-31**. This document
+consolidates the committed measured research for Creator Pilot. It contains no
+invented numbers; every value is taken from
+`docs/research/dataset_validation.json`, `docs/research/model_eval.json`,
+`docs/research/llm_baseline.json`, `docs/research/topic_manual_check_50.json`
+or the committed `backend/app/data/demo_creators.json`. Full narrative results
+are in `docs/REPORT.md`; the pre-test Prompt 5 method is in
+`docs/EVALUATION_METHOD.md`; pricing notes are in `docs/DIAGNOSIS.md`.
 
 ## 1. Research question
 
@@ -39,7 +41,7 @@ temporal leakage, fabricated metrics or misleading labels?
   modelling. Duration: 60,975 non-null, 1,414 missing, median 211s, p10 27s,
   p90 2,964.2s. Subscribers: 62,389 non-null, median 369,000, min 8,460, max
   333,000,000; subscribers are captured in the same fetch as the first view
-  reading (post-upload), documented as a limitation.
+  reading (**after upload**), documented as a limitation.
 - **Gate decision:** Test period must have ≥100 creators with ≥3 usable earlier
   videos. Measured: **367 creators → PASS**. No YouNiverse fallback needed.
 
@@ -47,129 +49,169 @@ temporal leakage, fabricated metrics or misleading labels?
 
 Chronological splits with non-overlapping outcome windows (delta 6 + strict):
 
-| Split | First-reading window | Outcome window end | Videos | Creators | Exact targets | Rows with ≥1 usable earlier | Rows/creators with ≥3 usable earlier |
-|---|---|---|---:|---:|---:|---:|---:|
-| Train | 2024-09-30 → 2024-11-10 | 2024-11-16 | 17,804 | 7,123 | 14,721 | 0 / 0 | 0 / 0 |
-| Calibration | 2024-11-17 → 2024-11-23 | 2024-11-29 | 19,667 | 8,008 | 19,346 | 539 / 14 | 167 / 2 |
-| Test | 2024-11-30 → 2024-12-04 | 2024-12-10 | 7,464 | 3,303 | 5,988 | 3,568 / 1,229 | 2,221 / 367 |
+| Split | First-reading window | Outcome window end | Model rows | Creators | Usable-history rows |
+|---|---|---|---:|---:|---:|
+| Train | 2024-09-30 → 2024-11-10 | 2024-11-16 | 14,560 | 5,713 | 0 |
+| Calibration | 2024-11-17 → 2024-11-23 | 2024-11-29 | 19,111 | 7,805 | 537 |
+| Test | 2024-11-30 → 2024-12-04 | 2024-12-10 | 5,954 | 2,622 | 2,569 |
 
 Purge gaps are 7 days between train→calibration and 7 days between
 calibration→test. History eligibility requires the earlier video's outcome
 window (`d0 + 6`) to finish strictly before the target video's first reading.
 Target-video views, same-period sibling outcomes and future information are
-excluded from model features.
+excluded from model features. Subscriber counts are post-upload crawl
+observations and are disclosed as a temporal limitation.
 
 **Known structural limitation:** Train has zero usable-history rows because of
 the dataset's scan-wave structure, so history-aware modelling cannot be
 validated on train.
 
-## 4. Trained model (Influencer Intel)
+## 4. Trained model and history-aware blend (Influencer Intel)
 
 - **Model:** LightGBM regressor (300 estimators, learning rate 0.05, 31 leaves,
   min child samples 20, subsample 0.9, colsample 0.9, random state 42).
 - **Features (6):** `log_subscribers`, `log_duration`, `duration_missing`,
   `category_id`, `title_chars`, `title_words`.
-- **Rows after excluding blacklisted/invalid targets:** train 14,560;
-  calibration 19,111; test 5,954.
-- **Uncertainty:** Split-conformal 80% intervals calibrated only on calibration
-  residuals. Conformal quantile `q = 2.38761` log1p units; mean interval width
-  `4.77522` log1p units.
-- **Calibration (n = 19,111):** MAE 1.46656, RMSE 1.86718, coverage 0.80012.
-- **Test overall (n = 5,954):** MAE **1.47038**, RMSE **1.85957**, median
-  absolute error 1.24358, 80% interval coverage **0.80904** (80.9%), mean width
-  4.77522, mean bias −0.13312.
+- **Blend:** `blend = w(n) * recent_creator_average + (1 - w(n)) * model` in
+  `log1p` space. `n` = eligible earlier videos whose outcome window completed
+  strictly before target first reading; recent average uses the up to 5 most
+  recent eligible outcomes; `w(0) = 0`; `w(n ≥ 1) = w* = 0.40`.
+- **Weight selection:** calibration creators split deterministically by double
+  hash parity (`channel_hash = sha256(channel_title)`;
+  `int(sha256(channel_hash)[:2], 16) % 2`). Group A (3,842 creators, 9,446 rows)
+  selected `w* = 0.40` on 365 history rows from 9 creators (MAE 1.05156); group
+  B (3,963 creators, 9,665 rows) had 172 history rows from 5 creators (all
+  `n = 1`). Groups share no creators.
+- **Intervals:** split-conformal 80% quantile fitted once on group B:
+  `q = 2.36933` log1p units, finite-sample level 0.800103, mean width 4.73866;
+  group B calibration coverage 0.80021 (n = 9,665), MAE 1.45838.
+- **Caveats:** Train has no usable-history rows; the selected weight and
+  conformal interval rely on very few history creators; earlier metadata-only
+  test results had already been seen before this blend evaluation. The method
+  was fixed in `docs/EVALUATION_METHOD.md` before the final test run.
 
-Test metrics by history availability (approximate day-7 proxy):
+## 5. Test metrics, coverage and baselines
 
-| History group | n | Model MAE | Model RMSE | Model coverage | Recent-creator-avg MAE | Global-train-mean MAE |
+Test overall (n = 5,954):
+
+| Metric | Blended model | Model-only point | Recent-creator-avg baseline | Global train mean |
+|---|---:|---:|---:|---:|
+| MAE (log1p) | **1.37637** | 1.47038 | 1.57056 | 1.85534 |
+| RMSE (log1p) | **1.76428** | 1.85957 | 2.06163 | 2.32615 |
+| Median abs error | 1.14030 | 1.24358 | 1.20932 | 1.53085 |
+| Mean bias (y − pred) | −0.12792 | −0.13312 | −0.09428 | +0.02070 |
+| 80% coverage | 0.83020 | — | — | — |
+| Mean 80% width | 4.73866 | — | — | — |
+
+By history availability (blended model unless noted):
+
+| History group | n | Blended MAE | Blended RMSE | Coverage 80% | Model-only MAE | Recent-avg MAE |
 |---|---:|---:|---:|---:|---:|---:|
-| 0 usable earlier | 3,385 | 1.52338 | 1.91745 | 0.78818 | 1.87065 | 1.87065 |
-| 1–2 usable earlier | 955 | 1.41740 | 1.82288 | 0.83874 | **1.03499** | 1.84099 |
-| ≥3 usable earlier | 1,614 | 1.39057 | 1.75484 | 0.83519 | **1.25810** | 1.83171 |
-| All rows | 5,954 | 1.47038 | 1.85957 | 0.80904 | 1.57056 | 1.85534 |
+| 0 usable earlier | 3,385 | 1.52338 | 1.91745 | 0.78405 | 1.52338 | 1.87065 |
+| 1–2 usable earlier | 955 | 1.11774 | 1.48398 | 0.90995 | 1.41740 | **1.03499** |
+| ≥3 usable earlier | 1,614 | **1.22108** | 1.57118 | 0.87980 | 1.39057 | 1.25810 |
+| All rows | 5,954 | **1.37637** | 1.76428 | 0.83020 | 1.47038 | 1.57056 |
 
-**Finding:** the metadata-only model beats the creator-history baseline
-overall and for creators with no history, but loses to the recent
-creator-average baseline when ≥1 usable earlier outcome exists.
+**Finding:** the blend improves overall MAE over both model-only and
+recent-average baselines and beats recent-average for ≥3 earlier videos, but
+still loses to recent-average for 1–2 earlier videos. The global conformal
+interval is miscalibrated by group (78.4% zero-history, 91.0% 1–2, 88.0% ≥3).
 
-## 5. Baselines and evaluation
+### Baselines
 
 - **Creator-history baseline:** recent mean of up to 5 eligible earlier exact
-  delta-6 outcomes; falls back to global train mean when none exist. Test
-  all-rows MAE 1.57056 vs model 1.47038.
-- **LLM guessing baseline:** status **NOT RUN** — no `GEMINI_API_KEY` was
-  available; `docs/research/llm_baseline.json` records the reason and no
-  simulated numbers were invented.
-- **Campaign-level baseline on test period** (2,622 candidates with an exact
-  test-period target; budget ₹10,00,000; same SIMULATED pricing; earliest test
-  video per creator; blacklisted excluded):
+  delta-6 outcomes; falls back to global train mean when none exist. All-rows
+  MAE 1.57056 vs blended 1.37637.
+- **LLM guessing baseline:** fixed random sample `n = 60` (seed `20261231`, 57
+  unique creators, 25 history rows), same pre-target features/history only,
+  never target values. `gemini-3.5-flash-lite` run measured MAE **1.72871**,
+  RMSE **2.21322**, mean bias −0.94247. On the same sample: blended model MAE
+  1.34064, model-only 1.42951, recent-average 1.47679. The LLM was worse than
+  the model and both simple baselines; no simulated fallback was used.
 
-| Campaign | Creators | Simulated spend | Remaining | Predicted total views | Realised total views (proxy) | Realised mean | Realised median |
+## 6. Campaign-level plan test, robustness and failures
+
+Single test-period campaign on the current **2,622**-creator pool; budget
+₹10,00,000; same SIMULATED price formula; earliest test video per creator;
+realised values are approximate day-7 proxies.
+
+| Campaign | Creators | Spend (₹) | Remaining (₹) | Predicted total views | Realised total proxy | Realised mean | Realised median |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Model-optimised PuLP picks | 8 | ₹999,000 | ₹1,000 | 1,268,415.9 | 7,476,188.0 | 934,523.5 | 558,201.0 |
-| Most-followed greedy baseline | 6 | ₹999,000 | ₹1,000 | 438,961.1 | **70,485,469.0** | 11,747,578.2 | 70,032.0 |
+| Blended model PuLP picks | 11 | 992,000 | 8,000 | 1,436,487.6 | 11,717,944.0 | 1,065,267.6 | **170,726.0** |
+| Most-followed greedy baseline | 6 | 999,000 | 1,000 | 398,958.9 | **70,485,469.0** | 11,747,578.2 | 70,032.0 |
+| Recent-average PuLP picks | 23 | 1,000,000 | 0 | 1,165,266.5 | 9,398,188.0 | 408,616.9 | 79,229.0 |
 
-**Finding:** model-optimised picks did **not** beat the most-followed baseline
-on realised total proxy views. The baseline's total is dominated by one
-upper-tail observation (BT-303 contributes 70,116,577, or 99.48%, of
-70,485,469). Our picks had a higher realised median (558,201 vs 70,032). This
-negative result is retained and reported honestly.
+**Finding:** on the single test snapshot our model does not beat the
+most-followed baseline on realised total proxy views (11,717,944 vs
+70,485,469); most-followed captures extreme upper-tail creators, while our plan
+has a higher realised median (170,726 vs 70,032). This negative result is kept.
 
-## 6. Pricing and optimiser diagnostics (summary of DIAGNOSIS.md)
+**500-pool robustness** (200 creators per pool, seed `20261231`, same budget
+and SIMULATED prices):
 
-- **Optimiser:** real PuLP/HiGHS binary selection maximising
-  `Σ predicted_views_i * priority_weight_i * x_i` subject to budget, mandatory
-  inclusions, exclusions and conflict spend caps. It does not directly
-  optimise realised views or views per rupee.
-- **Pricing:** SIMULATED formula
-  `round_to_1000(min(175000, 12000 + 0.04 * subscribers))`. The cap is reached
-  at ≥4,075,000 subscribers; 174 of 2,622 backtest candidates (6.64%) hit it.
-  The 29-creator demo catalog has prices ₹14,000–₹134,000; none hit the cap.
-- **Why 8 picks in backtest vs 28 in demo:** backtest includes five ₹175,000
-  capped picks (₹875,000) plus three cheaper picks (₹124,000), while the demo
-  catalog has 29 mostly cheaper creators whose full price sum is ₹1,084,000.
-- **Pricing sensitivity:** removing the cap changes model-optimised picks to 18
-  creators and realised proxy total to 940,735; sqrt-proportional pricing keeps
-  8 picks and realised 5,984,152. These are diagnostics only; repository
-  pricing code was not changed.
-- **Third diagnostic plan (recent-average greedy):** under current pricing
-  picks 10 creators, spends ₹1,000,000, realised proxy total 10,587,332 —
-  between the model plan and most-followed baseline.
-- **Early-window history features:** possible under strict timestamp filtering,
-  but train support is sparse (50 rows / 22 creators with any day 1–6
-  observation before target first reading; none with an earlier day-6 reading),
-  so calibration and validation would be thin.
+| Strategy | Median realised total | Mean realised total | Win rate | Strict win rate |
+|---|---:|---:|---:|---:|
+| Blended model | **1,850,178.0** | **7,998,762.0** | **0.558** | 0.558 |
+| Most-followed | 1,625,308.0 | 7,474,679.5 | 0.236 | 0.236 |
+| Recent-average | 1,213,615.5 | 1,886,091.0 | 0.206 | 0.206 |
+
+Pairwise model vs most-followed: 369 wins / 131 losses / 0 ties (rate 0.738).
+The model is stronger in typical random pools while losing the specific
+single full-pool snapshot to an extreme upper-tail observation.
+
+**Failure analysis (all 5,954 test rows):** worst categories by MAE are Travel &
+Events 1.95020 (n = 73, coverage 63.0%), Pets & Animals 1.73475 (n = 45, 75.6%),
+Film & Animation 1.52749 (n = 175, 76.6%) and News & Politics 1.52346
+(n = 1,035, 78.0%); best are Autos & Vehicles 1.11453 (n = 152, 92.8%) and
+Gaming 1.14473 (n = 759, 88.7%). By subscriber band MAE ranges from 1.30238
+(under 100k, n = 1,399) to 1.40889 (2m+, n = 1,219), all with coverage
+82.4–84.2%. By history count MAE is worst at 0 history (1.52338, n = 3,385,
+coverage 78.4%) and 6+ history (1.29304, n = 1,150, 85.8%), and best at 3–5
+history (1.04275, n = 464, 93.3%). Full tables are in `docs/REPORT.md` and
+`docs/research/model_eval.json`.
 
 ## 7. Supporting agents and product evidence
 
-- **Trend Scout:** Wikipedia Pageviews snapshot (126 days, 2024-08-07 →
-  2024-12-10) + Statsmodels `ExponentialSmoothing` on `log1p` daily pageviews,
-  14-day horizon. Rising: Artificial intelligence +10.59%, Electric vehicle
-  +8.02%. Stable/proxy-only: Physical fitness +1.88%, Video game +1.52%,
-  Personal finance −3.83%.
-- **Campaign Auditor:** flags unusual view trajectories and incomplete windows
-  for human review only; never accuses fraud. 6 of 29 demo profiles flagged.
-- **Conflict handling:** rising matched trend + auditor review flag caps spend
-  at 10% of current budget rounded to nearest ₹1,000 and shows
-  "Verify before paying".
-- **Demo flow:** 29-creator pseudonymous catalog; ₹10L plan selects 28 creators
-  / spends ₹9,92,000 / predicted 140,865.5 views; refinement "Reduce budget to
-  ₹6 lakh." produces v2 with 18 creators / spends ₹5,99,000 / predicted
-  118,249.5 views; revision history and approval are preserved.
+- **Trend Scout:** Wikipedia Pageviews snapshot through 2024-12-10, 11 fixed
+  topics, Statsmodels `ExponentialSmoothing` on `log1p` daily pageviews,
+  14-day horizon. Rising: Study +36.22% (median daily views 2,524.0) and
+  Technology & AI +10.59% (10,870.5). Stable: Skincare +0.15%, Beauty +1.93%,
+  Fitness +1.88%, Gaming +1.52%, Finance −3.83%, Food +3.45%, Travel +3.78%.
+  Student life and Other are insufficient/neutral. Rolling-origin backtest over
+  33 windows: model MAE 0.1684 vs naive 0.1648; model wins 18 vs 15. Bounded
+  priority multiplier 0.90–1.10; low-data and `other` have no effect.
+- **Campaign Auditor:** unusual view trajectories and incomplete observation
+  windows are review flags only, never fraud accusations. 54 of 2,622 catalog
+  profiles flagged.
+- **Conflict handling:** rising matched trend + auditor review flag holds the
+  creator at a **₹0 spend cap** and displays "Verify before paying" until the
+  manager explicitly confirms a human-review override. In the default demo
+  goal (topics study + tech), 6 creators are active conflict holds.
+- **Demo flow (current trained blended model, 2,622 profiles):** v1 ₹10L plan
+  selects 14 creators, spends ₹9,98,000, predicts 577,112.5 approximate day-7
+  proxy views; refinement "Reduce budget to ₹6 lakh." produces v2 with 11
+  creators, spends ₹5,99,000, predicts 337,934.6 views (change −239,177.9),
+  drops 4 creators and adds 1; approval records revision v2 as approved.
+  Plan-level range is labelled as a plain sum of per-creator 80% bounds, not a
+  joint 80% plan interval.
 
 ## 8. Evidence files and reproduction
 
+- `docs/EVALUATION_METHOD.md` — pre-test blend/evaluation method and caveats.
 - `docs/research/dataset_validation.json` — dataset and split evidence.
-- `docs/research/model_eval.json` — model, calibration, test, baselines.
-- `docs/research/llm_baseline.json` — LLM baseline status.
+- `docs/research/model_eval.json` — blend, calibration, test, coverage,
+  baselines, campaign, robustness and failure analysis.
+- `docs/research/llm_baseline.json` — fixed-sample LLM baseline result.
+- `docs/research/topic_manual_check_50.json` — 50 pseudonymous labels pending
+  manager hand-review; raw titles in git-ignored
+  `backend/data/processed/topic_manual_check_titles_50.json`.
 - `docs/REPORT.md` — full measured report.
-- `docs/DIAGNOSIS.md` — pricing and backtest diagnosis.
+- `docs/DIAGNOSIS.md` — current pricing/backtest notes.
 
 ```bash
-python3 scripts/run_sandboxed.py backend/.venv/bin/python scripts/dataset_validation.py
-python3 scripts/run_sandboxed.py backend/.venv/bin/python scripts/build_demo_catalog.py
-python3 scripts/run_sandboxed.py backend/.venv/bin/python scripts/train_model.py
-backend/.venv/bin/python scripts/llm_baseline.py
+python3 scripts/run_evaluation.py
+python3 scripts/run_sandboxed.py backend/.venv/bin/python scripts/export_topic_manual_check.py
+backend/.venv/bin/python -m ruff check .
+backend/.venv/bin/python -m ruff format --check .
 backend/.venv/bin/python -m pytest -q
 ```
-

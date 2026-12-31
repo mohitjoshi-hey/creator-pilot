@@ -1,97 +1,122 @@
 # Creator Pilot — Conclusion
 
-Date: 2026-12-28. As-of date: **2024-12-10**. This conclusion is derived only
-from the measured evidence in `docs/research/`, `docs/REPORT.md` and
-`docs/DIAGNOSIS.md`, plus the repository code and test suite.
+Date: 2026-12-31. As-of date: **2024-12-10**. This conclusion is derived only
+from the measured evidence in `docs/research/`, `docs/REPORT.md` and the
+repository code and test suite.
 
 ## Overall conclusion
 
-Creator Pilot successfully delivers the requested end-to-end product: a
-natural-language campaign request is parsed deterministically (with optional
-Gemini fallback), creator performance is predicted by a trained LightGBM model
-with split-conformal 80% intervals, PuLP/HiGHS optimises budget-constrained
-selections, Trend Scout and Campaign Auditor supply supporting evidence, and
-the React UI exposes explanations, revisions, conflict banners and approval.
-All numerical outcomes come from Python/ML/optimisation; the optional LLM only
-parses language and never invents metrics.
+Creator Pilot delivers the requested end-to-end product: a natural-language
+campaign request is parsed deterministically with an optional Gemini path,
+creator performance is predicted by a trained LightGBM model blended with a
+creator's recent completed-post average when history exists, split-conformal
+80% intervals are reported, PuLP/HiGHS optimises budget-constrained selections,
+Trend Scout and Campaign Auditor supply supporting evidence, and the React UI
+exposes explanations, revisions, conflict holds and approval. All numerical
+outcomes come from Python/ML/optimisation; the optional LLM only parses
+language and never invents metrics.
 
 ## What the evidence supports
 
 - **Dataset feasibility:** Candidate B is suitable under an explicit
   approximation. The dataset gate passed with **367** test-period creators
   having ≥3 usable earlier videos (threshold 100), so no YouNiverse fallback
-  was required.
+  was required. The current test pool is **2,622** creators.
 - **Leakage discipline:** chronological train/calibration/test splits have
   7-day purge gaps, non-overlapping outcome windows and strict history
-  eligibility. Assertions and artifact tests pass.
-- **Prediction quality:** test MAE **1.47038**, RMSE **1.85957**, 80% interval
-  coverage **80.9%** (n = 5,954). The model beats the creator-history baseline
-  overall (1.47038 vs 1.57056 MAE) and for zero-history creators (1.52338 vs
-  1.87065).
-- **Uncertainty:** calibration coverage 80.012% with conformal quantile 2.38761
-  log1p units; interval width is wide, reflecting genuine metadata-only
-  uncertainty.
-- **Product behaviour:** the ₹10L → ₹6L refinement flow works, produces
-  immutable revisions with dropped-creator and trade-off explanations, and
-  supports approval. Tests cover budget, mandatory/excluded creators, conflict
-  caps, prediction sensitivity, parser behaviour, API flow and privacy checks
-  (**18 passed** locally).
+  eligibility. The weight-selection and conformal calibration creator groups
+  are disjoint. Assertions and artifact tests pass.
+- **Prediction quality:** the blended model improves test MAE over both the
+  metadata-only model and the recent-average baseline: **1.37637** vs
+  **1.47038** vs **1.57056** (n = 5,954; RMSE 1.76428). It beats recent-average
+  for creators with ≥3 earlier videos (1.22108 vs 1.25810), but still loses
+  for 1–2 earlier videos (1.11774 vs 1.03499). This is a real negative result.
+- **Calibration and uncertainty:** overall 80% coverage is **83.0%** with mean
+  width 4.73866 log1p units; calibration group B coverage is 80.021% with
+  `q = 2.36933`. Coverage by history group is not uniform: 78.4% (0 history),
+  91.0% (1–2), 88.0% (≥3).
+- **LLM baseline:** measured on the fixed n = 60 sample (57 unique creators) as
+  `gemini-3.5-flash-lite`, MAE **1.72871**, RMSE **2.21322**. The blended model
+  on the same sample has MAE 1.34064, so the LLM was worse; no numbers were
+  simulated.
+- **Campaign optimisation:** on the single 2,622-creator test snapshot under
+  the same ₹10,00,000 budget and SIMULATED prices, model-optimised picks spent
+  ₹9,92,000 and realised **11,717,944** proxy views vs **70,485,469** for the
+  most-followed baseline — a negative total result driven by an extreme
+  upper-tail creator. Our plan had a higher realised median (170,726 vs
+  70,032). In the 500-pool robustness check, the model had the highest median
+  (1,850,178), highest win rate (0.558) and beat most-followed pairwise in 369
+  of 500 pools (131 losses).
+- **Product behaviour:** the ₹10L → ₹6L refinement flow works on the current
+  trained blended model: v1 selects 14 creators, spends ₹9,98,000 and predicts
+  577,112.5 views; v2 selects 11 creators, spends ₹5,99,000 and predicts
+  337,934.6 views (change −239,177.9), dropping 4 and adding 1 creator.
+  Immutable revisions, explanations, conflict holds and approval are covered by
+  tests (**132 passed** locally).
+- **App parity:** the deployed predictor uses the same shared blend formula and
+  `w = 0.40` artifact value as the evaluation; the plan-level range is labelled
+  as a plain sum of per-creator 80% bounds, not a joint 80% interval.
 - **Honesty and privacy:** SIMULATED pricing, APPROXIMATE day-7 proxy, DUMMY
   fallback, Wikipedia-attention-proxy and human-review-only auditor labels are
   present throughout API/UI; committed catalog and evidence use pseudonymous
-  IDs and aggregates only.
+  IDs and aggregates only. The 27/30 topic recheck is described as Gemini
+  self-consistency, not accuracy.
 
 ## What the evidence does not support
 
 - **Verified day-7 performance:** Candidate B has no upload timestamp; the
   target is an approximate proxy (calendar delta 6 from first reading), not
   verified day-7 views.
-- **Superiority when history exists:** the metadata-only model **loses** to the
-  recent creator-average baseline for creators with 1–2 earlier videos
-  (1.41740 vs 1.03499 MAE) and ≥3 earlier videos (1.39057 vs 1.25810 MAE).
-- **Campaign-level superiority:** on the test-period backtest, model-optimised
-  picks realised **7,476,188** proxy views vs **70,485,469** for the
-  most-followed greedy baseline. The baseline's total is dominated by one
-  extreme creator (99.48%), but the required comparison is still a negative
-  measured result.
-- **LLM guessing baseline:** NOT RUN because `GEMINI_API_KEY` was absent; no
-  numbers were fabricated.
-- **Market pricing:** all prices are SIMULATED; the demo catalog is a
-  29-creator pseudonymous subset, not a live marketplace.
+- **Consistent history advantage:** the blend was selected on only 9
+  calibration creators (365 rows) and calibrated on 172 history rows from 5
+  creators; earlier metadata-only test results had already been seen. It still
+  loses to recent-average for 1–2 earlier videos and has group-dependent
+  coverage.
+- **Campaign-level superiority on the single snapshot:** model-optimised picks
+  realised 11,717,944 proxy views vs 70,485,469 for most-followed. The
+  most-followed total is dominated by one extreme observation, but this remains
+  a negative measured result.
+- **LLM superiority:** the measured LLM baseline (MAE 1.72871) was worse than
+  the model and both simple baselines on the fixed sample.
+- **Market pricing:** all prices are SIMULATED; the 2,622-creator catalog is a
+  pseudonymous aggregate pool, not a live marketplace.
 - **Causal trend impact:** Wikipedia attention is only a proxy and has not been
   shown to translate into creator audience or conversion growth.
-- **Optimality of the pricing cap:** the pricing sensitivity diagnosis shows
-  outcomes are sensitive to the simulated pricing rule (cap removal changes
-  picks from 8 to 18 and realised proxy total from 7,476,188 to 940,735).
+- **Topic label accuracy:** the 50-label manual topic check is still
+  `pending_manual_review`; no human accuracy result exists yet.
 
 ## Limitations to carry forward
 
 1. No upload timestamps; target age uncertainty is roughly ±1 day.
 2. Subscriber counts are post-upload observations, not as-of-upload snapshots.
 3. Train split has zero usable-history rows; history comparison is only
-   feasible in calibration/test.
-4. Model features exclude view-history features; a history-aware model with
-   strict temporal validation is the clearest modelling improvement.
-5. LLM baseline and optional Gemini paths remain unverified without an API key.
-6. Remote GitHub Actions run was not verified in this environment; local Ruff,
-   Pytest (18 passed), ESLint and Vite build evidence stands from the previous
-   milestone.
+   feasible in calibration/test with very few creators contributing history.
+4. Global split-conformal intervals are not group-conditional by history count.
+5. The earlier 27/30 number is Gemini self-consistency, not ground truth; the
+   manager has not yet completed the 50-label manual check.
+6. Optional Gemini parsing requires a runtime key and network access; local
+   deterministic plans measured 1.117 s (create) and 0.861 s (refine), while
+   one ad-hoc API check with Gemini enabled took ~4.1 s due to network latency.
+7. Remote GitHub Actions run was not verified in this environment; local Ruff,
+   Pytest (132 passed), ESLint and Vite build evidence stands.
 
 ## Readiness and recommended next steps
 
 - **Hackathon prototype readiness:** usable and defensible as a thin,
   explainable product flow with honest measured evidence and documented
   negative results.
-- **Still outstanding for submission:** PDF presentation (max 5 pages), live
-  prototype deployment, two-minute demo video and ZIP package; optional
-  `GEMINI_API_KEY` run for the LLM baseline; history-aware model research.
-- **Do not claim:** verified day-7 accuracy, fraud detection, market pricing,
-  or superiority over the most-followed baseline on realised views.
+- **Still outstanding for submission:** manager completion of the 50-label
+  manual topic check; PDF presentation (max 5 pages), live deployment,
+  two-minute demo video and ZIP package.
+- **Do not claim:** verified day-7 accuracy, consistent superiority over
+  recent-average or most-followed, fraud detection, market pricing, or topic
+  label ground-truth accuracy.
 
 ## Document map
 
 - Research synthesis: `docs/research/RESEARCH.md`
 - Full measured report: `docs/REPORT.md`
-- Pricing/backtest diagnosis: `docs/DIAGNOSIS.md`
+- Pre-test Prompt 5 method: `docs/EVALUATION_METHOD.md`
+- Manual topic check: `docs/research/topic_manual_check_50.json`
+- Pricing/backtest notes: `docs/DIAGNOSIS.md`
 - Prompt log: `OPENCODE_LOG.md`
-

@@ -15,7 +15,7 @@ FastAPI backend
         |
 Campaign orchestrator
         |
-        +-- Influencer Intel  (LightGBM model + split-conformal intervals)
+        +-- Influencer Intel  (LightGBM model + history-aware blend + split-conformal intervals)
         +-- Trend Scout       (Wikipedia pageviews + Statsmodels forecast)
         +-- Campaign Auditor  (unusual-pattern flags + brand relevance)
         |
@@ -39,6 +39,13 @@ parsing always works without an API key. The LLM never invents metrics.
 - **DUMMY vs MODEL**: if the trained artifact is missing, the API falls back to
   a clearly labelled `DUMMY` predictor. With the trained artifact present,
   predictions are labelled `MODEL (APPROXIMATE DAY-7 PROXY)`.
+- **History-aware blend**: when a creator has completed earlier posts, the
+  deployed model blends its LightGBM point prediction with the creator's recent
+  5-post average in `log1p` space (`w = 0.40`; `w = 0` at zero history). The same
+  shared logic is used in evaluation and inference; the evaluation caveats and
+  negative results are in `docs/REPORT.md`.
+- **Plan-level range**: the summed creator bounds are labelled as a plain sum
+  of per-creator 80% bounds, not a joint 80% plan interval.
 - **Wikipedia attention proxy**: Trend Scout forecasts are a proxy for creator
   opportunity, not measured creator growth.
 - **Auditor flags**: unusual-pattern flags are for human review only and are
@@ -56,7 +63,7 @@ backend/
     api/           # reserved for route modules
     core/config.py
     data/          # committed pseudonymous catalog + trend snapshot
-    ml/features.py
+    ml/features.py, ml/blend.py
     schemas/campaign.py
     services/      # predictor, optimizer, parser, agents, explanations, orchestrator
     main.py
@@ -68,9 +75,10 @@ backend/
   ruff.toml
   run.py
 frontend/src/      # React + TypeScript product UI
-scripts/           # dataset validation, catalog builder, trends, training, LLM baseline
-docs/research/     # committed aggregate evidence (validation, model eval, LLM status)
+scripts/           # dataset validation, catalog builder, trends, evaluation, LLM baseline, manual topic export
+docs/research/     # committed aggregate evidence (validation, model eval, LLM result, manual topic labels)
 docs/REPORT.md     # measured results and requirement status
+docs/EVALUATION_METHOD.md  # pre-test blend and evaluation method
 .github/workflows/ci.yml
 ```
 
@@ -151,19 +159,35 @@ Trend snapshot (network required; snapshot through 2024-12-10 is committed):
 backend/.venv/bin/python scripts/fetch_trends.py
 ```
 
-Optional LLM guessing baseline (records `NOT RUN` when `GEMINI_API_KEY` is
-absent; never prints the key):
+One-command Prompt 5 evaluation (sandboxed train/calibration/test evaluation,
+then the fixed-sample LLM baseline; records `NOT RUN` when `GEMINI_API_KEY` is
+absent and never prints the key):
+
+```bash
+python3 scripts/run_evaluation.py
+```
+
+Optional LLM baseline alone:
 
 ```bash
 backend/.venv/bin/python scripts/llm_baseline.py
 ```
 
+Manual 50-label topic check export (pseudonymous labels in committed research;
+titles only in the git-ignored processed file):
+
+```bash
+python3 scripts/run_sandboxed.py backend/.venv/bin/python scripts/export_topic_manual_check.py
+```
+
 Measured evidence is written to `docs/research/`. See `docs/REPORT.md` for
-measured results, baselines and limitations.
+measured results, baselines and limitations, and `docs/EVALUATION_METHOD.md` for
+the pre-test blend procedure.
 
 Privacy: the committed catalog uses sequential pseudonymous IDs `CP-001`...
-`CP-029`. Creator names, channel titles, video titles and raw IDs are excluded
-from committed docs, logs and API responses. Raw datasets must not be committed.
+`CP-2622` for the current 2,622-creator pool. Creator names, channel titles,
+video titles and raw IDs are excluded from committed docs, logs and API
+responses. Raw datasets and manual-check title files must not be committed.
 
 ## Checks
 

@@ -141,7 +141,11 @@ modified for this milestone.
 
 ## 5. Tests performed
 
-- **Backend tests:** `backend/.venv/bin/python -m pytest -q` — `18 passed`.
+- **Backend tests (current repository after Prompt 5):**
+  `backend/.venv/bin/python -m pytest -q` — `132 passed`.
+- The browser interaction checks below were run during the original frontend
+  refinement milestone against that milestone's backend; they were not re-run
+  as part of Prompt 5. Current frontend lint/build checks pass.
 - **Frontend lint:** `npm run lint` in `frontend/` — passed with no reported
   errors or warnings.
 - **Frontend production build:** `npm run build` in `frontend/` — passed
