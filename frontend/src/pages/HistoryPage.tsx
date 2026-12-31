@@ -1,18 +1,15 @@
 import type { CampaignOut } from '../types'
-import { CampaignStatusBar } from '../components/CampaignStatusBar'
+import type { RouteId } from '../lib/router'
 import { HistoryTab } from '../components/HistoryTab'
 import { PageHeader } from '../components/PageHeader'
+import { RevisionStatusLine } from '../components/RevisionStatusLine'
 
 export function HistoryPage({
   campaign,
-  onApprove,
-  loading,
-  error,
+  onNavigate,
 }: {
   campaign: CampaignOut
-  onApprove: () => void
-  loading: boolean
-  error: string | null
+  onNavigate: (route: RouteId) => void
 }) {
   return (
     <div className="cp-fade-in">
@@ -20,12 +17,7 @@ export function HistoryPage({
         title="Campaign History"
         description="Compare revisions, see what changed and review the approval trail."
       />
-      <CampaignStatusBar
-        campaign={campaign}
-        onApprove={onApprove}
-        loading={loading}
-        error={error}
-      />
+      <RevisionStatusLine campaign={campaign} onOpenOverview={() => onNavigate('overview')} />
       <HistoryTab campaign={campaign} />
     </div>
   )

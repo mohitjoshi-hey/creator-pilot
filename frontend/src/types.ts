@@ -19,6 +19,7 @@ export interface AssistantResponse {
   source: 'ai' | 'fallback'
   understanding_source: 'ai' | 'fallback'
   question: string
+  understood: string
   changed: string[]
   approved: boolean
 }

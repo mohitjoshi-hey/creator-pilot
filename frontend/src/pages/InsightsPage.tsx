@@ -1,21 +1,15 @@
 import type { CampaignOut } from '../types'
 import type { RouteId } from '../lib/router'
-import { CampaignStatusBar } from '../components/CampaignStatusBar'
 import { InsightsContent } from '../components/IntelligenceTab'
 import { PageHeader } from '../components/PageHeader'
+import { RevisionStatusLine } from '../components/RevisionStatusLine'
 import { Button } from '../components/ui'
 
 export function InsightsPage({
   campaign,
-  onApprove,
-  loading,
-  error,
   onNavigate,
 }: {
   campaign: CampaignOut
-  onApprove: () => void
-  loading: boolean
-  error: string | null
   onNavigate: (route: RouteId) => void
 }) {
   return (
@@ -29,12 +23,7 @@ export function InsightsPage({
           </Button>
         }
       />
-      <CampaignStatusBar
-        campaign={campaign}
-        onApprove={onApprove}
-        loading={loading}
-        error={error}
-      />
+      <RevisionStatusLine campaign={campaign} onOpenOverview={() => onNavigate('overview')} />
       <InsightsContent campaign={campaign} onOpenCreators={() => onNavigate('creators')} />
     </div>
   )

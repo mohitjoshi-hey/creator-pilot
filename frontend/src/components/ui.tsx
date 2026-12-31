@@ -1,4 +1,9 @@
-import type { ButtonHTMLAttributes, ReactNode } from 'react'
+import {
+  useRef,
+  type ButtonHTMLAttributes,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react'
 
 export type Tone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger'
 
@@ -159,6 +164,104 @@ export function EmptyState({
       <div className="text-sm font-medium text-slate-900">{title}</div>
       {description && <p className="max-w-xl text-sm leading-5 text-slate-500">{description}</p>}
       {action}
+    </div>
+  )
+}
+
+export interface TabOption<T extends string> {
+  id: T
+  label: string
+  count?: number
+}
+
+export function TabList<T extends string>({
+  label,
+  items,
+  activeId,
+  onChange,
+  idPrefix,
+}: {
+  label: string
+  items: Array<TabOption<T>>
+  activeId: T
+  onChange: (id: T) => void
+  idPrefix: string
+}) {
+  const buttonsRef = useRef<Array<HTMLButtonElement | null>>([])
+
+  function handleKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    let nextIndex: number | null = null
+    if (event.key === 'ArrowRight') nextIndex = (index + 1) % items.length
+    if (event.key === 'ArrowLeft') nextIndex = (index - 1 + items.length) % items.length
+    if (event.key === 'Home') nextIndex = 0
+    if (event.key === 'End') nextIndex = items.length - 1
+    if (nextIndex === null) return
+    event.preventDefault()
+    onChange(items[nextIndex].id)
+    buttonsRef.current[nextIndex]?.focus()
+  }
+
+  return (
+    <div
+      role="tablist"
+      aria-label={label}
+      className="flex flex-wrap gap-1 rounded-lg border border-slate-200 bg-slate-100 p-1"
+    >
+      {items.map((item, index) => {
+        const active = activeId === item.id
+        return (
+          <button
+            key={item.id}
+            ref={(element) => {
+              buttonsRef.current[index] = element
+            }}
+            id={`${idPrefix}-tab-${item.id}`}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            aria-controls={`${idPrefix}-panel-${item.id}`}
+            tabIndex={active ? 0 : -1}
+            onClick={() => onChange(item.id)}
+            onKeyDown={(event) => handleKeyDown(event, index)}
+            className={`inline-flex min-h-9 items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/50 ${
+              active
+                ? 'bg-white text-slate-950 shadow-sm'
+                : 'text-slate-600 hover:bg-white/70 hover:text-slate-950'
+            }`}
+          >
+            {item.label}
+            {typeof item.count === 'number' && (
+              <span
+                className={`text-xs tabular-nums ${active ? 'text-indigo-600' : 'text-slate-400'}`}
+              >
+                {item.count}
+              </span>
+            )}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+export function TabPanel({
+  id,
+  labelledBy,
+  children,
+}: {
+  id: string
+  labelledBy: string
+  children: ReactNode
+}) {
+  return (
+    <div
+      id={id}
+      role="tabpanel"
+      aria-labelledby={labelledBy}
+      tabIndex={0}
+      className="rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/50"
+    >
+      {children}
     </div>
   )
 }

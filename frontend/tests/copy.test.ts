@@ -5,6 +5,7 @@ import {
   agentInputLabel,
   estimateMethodNote,
   estimateTitle,
+  featureLabel,
   plainLanguage,
   selectionStatusLabel,
   timingStatusLabel,
@@ -38,4 +39,12 @@ test('technical status and input names map to plain labels', () => {
   assert.equal(timingStatusLabel('rising_into_go_live'), 'Rising into go-live')
   assert.equal(agentInputLabel('trend_scout'), 'Topic trends')
   assert.equal(selectionStatusLabel('blocked_by_conflict_cap'), 'Payment hold pending review')
+})
+
+test('creator detail model feature names map to plain words', () => {
+  assert.equal(featureLabel('log_subscribers'), 'Audience size (log-scaled)')
+  assert.equal(featureLabel('log_duration'), 'Typical video length (log-scaled)')
+  assert.equal(featureLabel('duration_missing'), 'Video length missing')
+  assert.equal(featureLabel('title_chars'), 'Title length in characters')
+  assert.equal(featureLabel('subscriber_growth_rate'), 'subscriber growth rate')
 })

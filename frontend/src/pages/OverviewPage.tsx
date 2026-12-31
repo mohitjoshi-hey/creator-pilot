@@ -1,7 +1,6 @@
 import { ArrowRight } from 'lucide-react'
 import type { CampaignOut } from '../types'
 import type { RouteId } from '../lib/router'
-import { CampaignStatusBar } from '../components/CampaignStatusBar'
 import { PageHeader } from '../components/PageHeader'
 import { OverviewContent } from '../components/OverviewTab'
 import { RecommendationSummary } from '../components/RecommendationSummary'
@@ -77,22 +76,18 @@ export function OverviewPage({
           </Button>
         }
       />
+      <OverviewContent
+        campaign={campaign}
+        onOpenCreators={() => onNavigate('creators')}
+      />
       <RecommendationSummary
         campaign={campaign}
         onOpenCreators={() => onNavigate('creators')}
         onOpenHistory={() => onNavigate('history')}
-      />
-      <CampaignStatusBar
-        campaign={campaign}
+        onOpenInsights={() => onNavigate('insights')}
         onApprove={onApprove}
         loading={loading}
         error={error}
-      />
-      <OverviewContent
-        campaign={campaign}
-        onOpenCreators={() => onNavigate('creators')}
-        onOpenInsights={() => onNavigate('insights')}
-        onOpenHistory={() => onNavigate('history')}
       />
     </div>
   )
