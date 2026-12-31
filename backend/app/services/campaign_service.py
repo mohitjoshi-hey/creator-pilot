@@ -2,8 +2,14 @@
 
 from __future__ import annotations
 
+import json
+import logging
 import re
+import sqlite3
+import zlib
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+from threading import RLock
 from time import perf_counter
 from typing import Any
 from uuid import uuid4
@@ -14,6 +20,7 @@ from app.core.config import (
     AS_OF_DATE_NOTE,
     PRICING_LABEL,
     TOTAL_RANGE_NOTE,
+    campaign_db_path,
 )
 from app.schemas.campaign import (
     AgentEffectOut,
@@ -61,6 +68,8 @@ from app.services.trend_scout import (
 MIN_TOPIC_CREATORS = 5
 MAX_API_ALTERNATIVES = 20
 MAX_EFFECT_EXAMPLES = 5
+
+logger = logging.getLogger(__name__)
 
 
 def conflict_spend_cap_inr(budget_inr: float) -> float:
@@ -308,9 +317,122 @@ def _plan_go_live_timing(
 
 
 class CampaignService:
-    def __init__(self, predictor: Predictor | None = None) -> None:
+    def __init__(
+        self, predictor: Predictor | None = None, db_path: str | Path | None = None
+    ) -> None:
         self.predictor = predictor or get_predictor()
         self._campaigns: dict[str, dict[str, Any]] = {}
+        self._db_path = str(db_path) if db_path is not None else campaign_db_path()
+        self._db_lock = RLock()
+        if self._db_path != ":memory:":
+            Path(self._db_path).expanduser().resolve().parent.mkdir(parents=True, exist_ok=True)
+        self._db = sqlite3.connect(self._db_path, check_same_thread=False)
+        with self._db_lock:
+            self._db.execute(
+                "CREATE TABLE IF NOT EXISTS campaigns ("
+                "campaign_id TEXT PRIMARY KEY, "
+                "payload BLOB NOT NULL, "
+                "updated_at TEXT NOT NULL)"
+            )
+            self._db.commit()
+
+    def _summary_from_revision(self, revision: PlanRevision | RevisionSummary) -> RevisionSummary:
+        if isinstance(revision, RevisionSummary):
+            return revision
+        return RevisionSummary(
+            revision_id=revision.revision_id,
+            version=revision.version,
+            created_at=revision.created_at,
+            budget_inr=revision.budget_inr,
+            allocated_inr=revision.allocated_inr,
+            selected_creator_ids=revision.selected_creator_ids,
+            predicted_total_views=revision.predicted_total_views,
+            lower_total_views=revision.lower_total_views,
+            upper_total_views=revision.upper_total_views,
+            total_range_note=revision.total_range_note,
+            approved=revision.approved,
+            change_summary=revision.change_summary,
+        )
+
+    def _record_payload(self, record: dict[str, Any]) -> bytes:
+        revisions = record["revisions"]
+        assistant_response = record.get("assistant_response")
+        payload = {
+            "campaign_id": record["campaign_id"],
+            "parsed": record["parsed"].model_dump(mode="json"),
+            "older_revisions": [
+                self._summary_from_revision(revision).model_dump(mode="json")
+                for revision in revisions[:-1]
+            ],
+            "current_revision": revisions[-1].model_dump(mode="json"),
+            "approval_message": record.get("approval_message"),
+            "assistant_response": (
+                assistant_response.model_dump(mode="json") if assistant_response else None
+            ),
+            "follow_up_question": record.get("follow_up_question"),
+            "last_creator_id": record.get("last_creator_id"),
+        }
+        return json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+    def _save_record(self, record: dict[str, Any]) -> None:
+        campaign_id = record["campaign_id"]
+        try:
+            encoded = zlib.compress(self._record_payload(record), 1)
+            updated_at = datetime.now(UTC).isoformat()
+            with self._db_lock:
+                self._db.execute(
+                    "INSERT INTO campaigns (campaign_id, payload, updated_at) "
+                    "VALUES (?, ?, ?) "
+                    "ON CONFLICT(campaign_id) DO UPDATE SET "
+                    "payload = excluded.payload, updated_at = excluded.updated_at",
+                    (campaign_id, encoded, updated_at),
+                )
+                self._db.commit()
+        except Exception as exc:
+            logger.warning("Could not persist campaign %s (%s)", campaign_id, type(exc).__name__)
+
+    def _deserialize_record(self, raw: bytes) -> dict[str, Any]:
+        payload = json.loads(zlib.decompress(raw).decode("utf-8"))
+        revisions: list[PlanRevision | RevisionSummary] = [
+            RevisionSummary.model_validate(item) for item in payload.get("older_revisions", [])
+        ]
+        revisions.append(PlanRevision.model_validate(payload["current_revision"]))
+        assistant_response = payload.get("assistant_response")
+        return {
+            "campaign_id": payload["campaign_id"],
+            "parsed": ParsedIntent.model_validate(payload["parsed"]),
+            "revisions": revisions,
+            "approval_message": payload.get("approval_message"),
+            "assistant_response": (
+                AssistantResponse.model_validate(assistant_response) if assistant_response else None
+            ),
+            "follow_up_question": payload.get("follow_up_question"),
+            "last_creator_id": payload.get("last_creator_id"),
+        }
+
+    def _get_record(self, campaign_id: str) -> dict[str, Any] | None:
+        record = self._campaigns.get(campaign_id)
+        if record is not None:
+            return record
+        try:
+            with self._db_lock:
+                row = self._db.execute(
+                    "SELECT payload FROM campaigns WHERE campaign_id = ?", (campaign_id,)
+                ).fetchone()
+        except Exception as exc:
+            logger.warning("Could not read campaign storage (%s)", type(exc).__name__)
+            return None
+        if row is None:
+            return None
+        try:
+            record = self._deserialize_record(row[0])
+        except Exception as exc:
+            logger.warning(
+                "Could not decode saved campaign %s (%s)", campaign_id, type(exc).__name__
+            )
+            return None
+        self._campaigns[campaign_id] = record
+        return record
 
     def _validate_constraints(self, parsed: ParsedIntent) -> None:
         known = {c["id"] for c in list_creators()}
@@ -878,29 +1000,15 @@ class CampaignService:
             agent_effects=agent_effects,
         )
 
-    def _revision_summaries(self, revisions: list[PlanRevision]) -> list[RevisionSummary]:
-        return [
-            RevisionSummary(
-                revision_id=rev.revision_id,
-                version=rev.version,
-                created_at=rev.created_at,
-                budget_inr=rev.budget_inr,
-                allocated_inr=rev.allocated_inr,
-                selected_creator_ids=rev.selected_creator_ids,
-                predicted_total_views=rev.predicted_total_views,
-                lower_total_views=rev.lower_total_views,
-                upper_total_views=rev.upper_total_views,
-                total_range_note=rev.total_range_note,
-                approved=rev.approved,
-                change_summary=rev.change_summary,
-            )
-            for rev in revisions
-        ]
+    def _revision_summaries(
+        self, revisions: list[PlanRevision | RevisionSummary]
+    ) -> list[RevisionSummary]:
+        return [self._summary_from_revision(rev) for rev in revisions]
 
-    def _campaign_out(self, record: dict[str, Any]) -> CampaignOut:
+    def _campaign_out(self, record: dict[str, Any], *, persist: bool = True) -> CampaignOut:
         current = record["revisions"][-1]
         all_items = current.items
-        return CampaignOut(
+        campaign = CampaignOut(
             campaign_id=record["campaign_id"],
             as_of_date=AS_OF_DATE,
             as_of_note=AS_OF_DATE_NOTE,
@@ -916,6 +1024,9 @@ class CampaignService:
             assistant_response=record.get("assistant_response"),
             follow_up_question=record.get("follow_up_question"),
         )
+        if persist:
+            self._save_record(record)
+        return campaign
 
     def compact_campaign_for_api(self, campaign: CampaignOut) -> CampaignOut:
         """Trim large creator lists while keeping full revisions in service memory."""
@@ -955,7 +1066,7 @@ class CampaignService:
         self, campaign_id: str, query: str, limit: int = 30
     ) -> CreatorSearchResponse:
         """Search the non-selected remainder of the current revision on demand."""
-        record = self._campaigns.get(campaign_id)
+        record = self._get_record(campaign_id)
         if not record:
             raise KeyError(campaign_id)
         current = record["revisions"][-1]
@@ -1022,10 +1133,10 @@ class CampaignService:
         return self._campaign_out(record)
 
     def get_campaign(self, campaign_id: str) -> CampaignOut:
-        record = self._campaigns.get(campaign_id)
+        record = self._get_record(campaign_id)
         if not record:
             raise KeyError(campaign_id)
-        return self._campaign_out(record)
+        return self._campaign_out(record, persist=False)
 
     def _compose_reply(
         self, question: str, context: dict[str, Any], fallback: str
@@ -1074,6 +1185,7 @@ class CampaignService:
             source=source,
             understanding_source="ai" if understanding_source == "ai" else "fallback",
             question=sentence,
+            fallback_notice=llm.fallback_notice(),
         )
         return self._campaign_out(record)
 
@@ -1095,6 +1207,7 @@ class CampaignService:
             understanding_source="ai" if understanding_source == "ai" else "fallback",
             question=sentence,
             understood=understood,
+            fallback_notice=llm.fallback_notice(),
         )
         record["follow_up_question"] = follow_up
         return self._campaign_out(record)
@@ -1132,6 +1245,7 @@ class CampaignService:
             understanding_source="ai" if understanding_source == "ai" else "fallback",
             question=sentence,
             approved=current.approved,
+            fallback_notice=llm.fallback_notice(),
         )
         record["follow_up_question"] = None
         return self._campaign_out(record)
@@ -1193,6 +1307,7 @@ class CampaignService:
             source=source,
             understanding_source="ai" if interpretation_source == "ai" else "fallback",
             question=sentence,
+            fallback_notice=llm.fallback_notice(),
         )
         record["follow_up_question"] = None
         return self._campaign_out(record)
@@ -1369,6 +1484,7 @@ class CampaignService:
             understanding_source="ai" if understanding_source == "ai" else "fallback",
             question=sentence,
             changed=changes,
+            fallback_notice=llm.fallback_notice(),
         )
         return self._campaign_out(record)
 
@@ -1403,7 +1519,7 @@ class CampaignService:
         )
 
     def refine_campaign(self, campaign_id: str, sentence: str) -> CampaignOut:
-        record = self._campaigns.get(campaign_id)
+        record = self._get_record(campaign_id)
         if not record:
             raise KeyError(campaign_id)
         cleaned = " ".join(sentence.strip().split())
@@ -1487,7 +1603,7 @@ class CampaignService:
             raise ValueError(
                 "Explicit confirmation is required before overriding the ₹0 conflict hold."
             )
-        record = self._campaigns.get(campaign_id)
+        record = self._get_record(campaign_id)
         if not record:
             raise KeyError(campaign_id)
         current = record["revisions"][-1]
@@ -1524,7 +1640,7 @@ class CampaignService:
         return self._commit_revision(record, sentence, parsed, revision, changes, "fallback")
 
     def approve_campaign(self, campaign_id: str) -> CampaignApproveResponse:
-        record = self._campaigns.get(campaign_id)
+        record = self._get_record(campaign_id)
         if not record:
             raise KeyError(campaign_id)
         current = record["revisions"][-1]
@@ -1535,6 +1651,7 @@ class CampaignService:
             f"({len(current.selected_creator_ids)} creators, "
             f"₹{current.allocated_inr:,.0f} simulated spend)."
         )
+        self._save_record(record)
         return CampaignApproveResponse(
             campaign_id=campaign_id,
             approved_revision_id=current.revision_id,
@@ -1544,3 +1661,6 @@ class CampaignService:
 
     def reset(self) -> None:
         self._campaigns.clear()
+        with self._db_lock:
+            self._db.execute("DELETE FROM campaigns")
+            self._db.commit()

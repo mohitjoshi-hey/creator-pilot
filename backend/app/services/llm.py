@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import time
 from typing import Any
 
 from app.schemas.campaign import CampaignBrief, MessageInterpretation
@@ -12,6 +13,11 @@ from app.schemas.campaign import CampaignBrief, MessageInterpretation
 logger = logging.getLogger(__name__)
 
 DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+QUOTA_FALLBACK_NOTICE = (
+    "Gemini free-tier limit reached. Showing the deterministic fallback for this reply."
+)
+DEFAULT_QUOTA_COOLDOWN_SECONDS = 60.0
+_quota_limited_until = 0.0
 
 
 def llm_available() -> bool:
@@ -25,20 +31,82 @@ def gemini_model() -> str:
     return configured or DEFAULT_GEMINI_MODEL
 
 
+def _quota_cooldown_seconds() -> float:
+    try:
+        configured = float(os.environ.get("GEMINI_QUOTA_COOLDOWN_SECONDS", ""))
+    except ValueError:
+        return DEFAULT_QUOTA_COOLDOWN_SECONDS
+    return configured if configured > 0 else DEFAULT_QUOTA_COOLDOWN_SECONDS
+
+
+def llm_quota_limited() -> bool:
+    """Whether the free-tier quota/rate-limit cooldown is currently active."""
+    return time.monotonic() < _quota_limited_until
+
+
+def fallback_notice() -> str:
+    """User-facing notice shown when Gemini hit a free-tier limit."""
+    if llm_quota_limited():
+        return QUOTA_FALLBACK_NOTICE
+    return ""
+
+
+def reset_quota_state() -> None:
+    """Reset the in-process quota cooldown (used by tests)."""
+    global _quota_limited_until
+    _quota_limited_until = 0.0
+
+
+def _is_quota_error(exc: Exception) -> bool:
+    code = getattr(exc, "code", None)
+    if code in (429, "429"):
+        return True
+    text = str(exc).lower()
+    return any(
+        marker in text
+        for marker in (
+            "429",
+            "resource_exhausted",
+            "resource exhausted",
+            "quota",
+            "rate limit",
+            "rate_limit",
+            "too many requests",
+        )
+    )
+
+
 def _log_failure(action: str, exc: Exception) -> None:
     """Log only the exception type so request details or keys never leak."""
     logger.warning("Gemini %s failed (%s)", action, type(exc).__name__)
 
 
+def _mark_quota_limited(action: str, exc: Exception) -> None:
+    global _quota_limited_until
+    cooldown = _quota_cooldown_seconds()
+    _quota_limited_until = time.monotonic() + cooldown
+    _log_failure(action, exc)
+    logger.warning(
+        "Gemini free-tier limit reached; deterministic fallback active for %.0fs", cooldown
+    )
+
+
+def _handle_failure(action: str, exc: Exception) -> None:
+    if _is_quota_error(exc):
+        _mark_quota_limited(action, exc)
+    else:
+        _log_failure(action, exc)
+
+
 def _client() -> Any | None:
-    if not llm_available():
+    if not llm_available() or llm_quota_limited():
         return None
     try:
         from google import genai
 
         return genai.Client(api_key=os.environ["GEMINI_API_KEY"])
     except Exception as exc:
-        _log_failure("client initialisation", exc)
+        _handle_failure("client initialisation", exc)
         return None
 
 
@@ -124,7 +192,7 @@ def llm_parse_brief(
             logger.warning("Gemini brief parsing returned no structured object")
         return brief
     except Exception as exc:
-        _log_failure("brief parsing", exc)
+        _handle_failure("brief parsing", exc)
         return None
 
 
@@ -231,7 +299,7 @@ def llm_interpret_message(
             logger.warning("Gemini message interpretation returned no structured object")
         return interpretation
     except Exception as exc:
-        _log_failure("message interpretation", exc)
+        _handle_failure("message interpretation", exc)
         return None
 
 
@@ -267,5 +335,5 @@ def llm_compose_answer(question: str, context: dict[str, Any]) -> str | None:
         text = (getattr(response, "text", "") or "").strip()
         return text or None
     except Exception as exc:
-        _log_failure("answer generation", exc)
+        _handle_failure("answer generation", exc)
         return None

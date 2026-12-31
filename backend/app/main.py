@@ -12,7 +12,11 @@ load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 from fastapi import FastAPI, HTTPException, Query  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 
-from app.core.config import AS_OF_DATE, PRICING_LABEL  # noqa: E402
+from app.core.config import (  # noqa: E402
+    AS_OF_DATE,
+    PRICING_LABEL,
+    frontend_origins,
+)
 from app.schemas.campaign import (  # noqa: E402
     CampaignApproveResponse,
     CampaignCreateRequest,
@@ -32,7 +36,7 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=frontend_origins(),
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -53,10 +57,13 @@ def health() -> dict:
         "status": "healthy",
         "as_of_date": AS_OF_DATE,
         "predictor_mode": predictor.mode,
+        "trained_model": predictor.mode == "trained_model",
         "prediction_label": predictor.prediction_label,
         "pricing_label": PRICING_LABEL,
         "llm_available": llm.llm_available(),
         "llm_model": llm.gemini_model(),
+        "llm_quota_limited": llm.llm_quota_limited(),
+        "llm_fallback_notice": llm.fallback_notice(),
     }
 
 

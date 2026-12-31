@@ -1533,6 +1533,9 @@ def parse_initial_sentence(sentence: str) -> ParsedIntent:
                 "Deterministic fallback used; AI structured parsing was unavailable.",
             ]
         )
+    fallback_notice = llm.fallback_notice()
+    if fallback_notice and fallback_notice not in warnings:
+        warnings.append(fallback_notice)
     brief.budget_inr = float(budget)
     brief.exclude_creators = list(excluded)
     brief.include_creators = list(included)
