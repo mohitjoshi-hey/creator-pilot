@@ -8,10 +8,12 @@ venv/
 # ML data and models
 backend/data/raw/*
 backend/data/processed/*
+backend/data/*.sqlite3*
 backend/models/*
 !backend/data/raw/.gitkeep
 !backend/data/processed/.gitkeep
 !backend/models/.gitkeep
+!backend/models/creator_pilot_model.joblib
 
 # Node
 node_modules/
