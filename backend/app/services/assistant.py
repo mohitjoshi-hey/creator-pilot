@@ -516,8 +516,7 @@ def build_approval_context(
             f"₹{revision.budget_inr:,.0f} budget, and {revision.predicted_total_views:,.0f} "
             f"predicted views (plain sum of per-creator 80% bounds "
             f"{revision.lower_total_views:,.0f}–{revision.upper_total_views:,.0f}, not a joint "
-            f"80% plan interval; approximate day-7 proxy). Only the Approve plan "
-            "button can approve this plan; chat messages cannot approve it. Click the Approve "
-            "plan button to confirm this revision."
+            f"80% plan interval; approximate day-7 proxy). Chat messages cannot approve this "
+            "plan; click the Approve plan button to confirm this revision."
         )
     return context, fallback

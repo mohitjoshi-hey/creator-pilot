@@ -525,3 +525,31 @@ def test_classify_message_routes_new_phrases():
     assert intent_parser.classify_message("I care more about trust than reach") == "answer_question"
     assert intent_parser.classify_message("approve the plan") == "ask_to_approve"
     assert intent_parser.classify_message("I am not ready to approve this") == "ask_to_approve"
+
+
+def test_approval_replies_mention_chat_cannot_approve_only_once():
+    service, campaign_id = _campaign()
+
+    mention = service.refine_campaign(campaign_id, "approve the plan")
+    assert mention.assistant_response.message.lower().count("cannot approve") == 1
+
+    not_ready = service.refine_campaign(campaign_id, "I am not ready to approve this plan")
+    assert not_ready.assistant_response.message.lower().count("cannot approve") == 1
+
+    mixed = service.refine_campaign(campaign_id, "Approve the plan and cut to 6 lakh")
+    assert mixed.assistant_response.message.lower().count("cannot approve") == 1
+    assert mixed.status == "draft"
+
+
+def test_why_this_creator_names_id_and_numbers():
+    service, campaign_id = _campaign()
+    campaign = service.get_campaign(campaign_id)
+    item = next(entry for entry in campaign.current_revision.items if entry.selected)
+
+    reply = service.refine_campaign(campaign_id, f"Why this creator? {item.creator_id}")
+    message = reply.assistant_response.message
+    assert item.creator_id in message
+    assert f"{item.predicted_views:,.0f}" in message
+    assert f"₹{item.allocation_inr:,.0f}" in message
+    assert f"{item.lower_views:,.0f}" in message
+    assert f"{item.upper_views:,.0f}" in message
