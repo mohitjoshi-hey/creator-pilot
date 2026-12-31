@@ -134,11 +134,13 @@ export function AppShell({
   activeRoute,
   onNavigate,
   children,
+  conversation,
 }: {
   health: HealthOut | null
   activeRoute: RouteId
   onNavigate: (route: RouteId) => void
   children: ReactNode
+  conversation?: ReactNode
 }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
 
@@ -209,9 +211,14 @@ export function AppShell({
           )}
         </header>
 
-        <main className="mx-auto w-full max-w-[1240px] flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+        <main
+          className={`mx-auto w-full max-w-[1240px] flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8 ${
+            conversation ? 'pb-64' : ''
+          }`}
+        >
           {children}
         </main>
+        {conversation}
       </div>
     </div>
   )

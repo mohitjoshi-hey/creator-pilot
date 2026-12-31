@@ -76,7 +76,7 @@ export function BriefSummary({ campaign }: { campaign: CampaignOut }) {
             <span className="text-slate-600">
               {plainLanguage(
                 revision.relevance_filter_note ||
-                  'No topic matched, so no relevance filter was applied. All creators were eligible.',
+                  'No topic matched, so no relevance filter was applied. All creators were considered for relevance.',
               )}
             </span>
           )}

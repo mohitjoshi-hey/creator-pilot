@@ -8,6 +8,10 @@ export function assistantResponseSourceLabel(response: ReplySource): string {
   return 'Deterministic fallback'
 }
 
+export function understandingSourceLabel(response: Pick<AssistantResponse, 'understanding_source'>): string {
+  return response.understanding_source === 'ai' ? 'AI (Gemini) understood' : 'Fallback understood'
+}
+
 export function assistantReplyUsedAi(response: ReplySource): boolean {
   return response.source === 'ai' || response.understanding_source === 'ai'
 }

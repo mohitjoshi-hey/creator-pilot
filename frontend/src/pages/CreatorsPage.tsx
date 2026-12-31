@@ -1,5 +1,4 @@
 import type { CampaignOut } from '../types'
-import { AssistantReply } from '../components/AssistantReply'
 import { CampaignStatusBar } from '../components/CampaignStatusBar'
 import { CreatorsTab } from '../components/CreatorsTab'
 import { PageHeader } from '../components/PageHeader'
@@ -32,10 +31,6 @@ export function CreatorsPage({
         onApprove={onApprove}
         loading={busy}
         error={error}
-      />
-      <AssistantReply
-        response={campaign.assistant_response}
-        followUp={campaign.follow_up_question}
       />
       <CreatorsTab
         campaign={campaign}

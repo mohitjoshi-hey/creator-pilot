@@ -4,6 +4,7 @@ import test from 'node:test'
 import {
   assistantReplyUsedAi,
   assistantResponseSourceLabel,
+  understandingSourceLabel,
 } from '../src/lib/assistantSource.ts'
 
 test('Gemini-understood template reply is not labelled as deterministic fallback', () => {
@@ -21,4 +22,6 @@ test('Gemini-composed reply and deterministic fallback keep distinct labels', ()
   const fallback = { source: 'fallback', understanding_source: 'fallback' } as const
   assert.equal(assistantResponseSourceLabel(fallback), 'Deterministic fallback')
   assert.equal(assistantReplyUsedAi(fallback), false)
+  assert.equal(understandingSourceLabel(composed), 'AI (Gemini) understood')
+  assert.equal(understandingSourceLabel(fallback), 'Fallback understood')
 })
