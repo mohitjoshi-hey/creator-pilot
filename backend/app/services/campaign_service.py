@@ -392,8 +392,7 @@ class CampaignService:
                     "category, title length/word count.",
                     "No target video view trajectory or future outcomes are used as "
                     "model features.",
-                    "Intervals are 80% split-conformal intervals calibrated on the "
-                    "calibration period.",
+                    "Ranges are 80% error margins calibrated on a held-out period.",
                     "Rising-creator marks are computed from completed earlier posts only; "
                     "they are not model predictions or accusations.",
                 ],
@@ -673,7 +672,7 @@ class CampaignService:
                     )
                 else:
                     status_reason = (
-                        "Selected by PuLP optimisation for high priority-weighted "
+                        "Selected by the budget optimiser for high priority-weighted "
                         "predicted value within budget and editable assumptions."
                     )
             else:
@@ -802,7 +801,7 @@ class CampaignService:
             ""
             if relevance_filter_applied
             else "No campaign topic matched the request; no relevance filter was applied "
-            "(all creators eligible)."
+            "(every creator passes the relevance check)."
         )
         coverage_note = (
             f"Pool size {pool_size}; relevant {relevant_candidates}; filtered out by relevance "
@@ -1056,6 +1055,19 @@ class CampaignService:
         if target_id and any(item.creator_id == target_id for item in current.items):
             record["last_creator_id"] = target_id
         message, source = self._compose_reply(sentence, context, fallback)
+        focus = context.get("focus_creator")
+        if (
+            source == "ai"
+            and isinstance(focus, dict)
+            and re.search(r"\bwhy\b.*\b(?:creator|choose|chosen|pick|picked)\b", sentence, re.I)
+        ):
+            creator_id = str(focus.get("creator_id", ""))
+            needed_numbers = {
+                f"{float(focus.get(key, 0)):,.0f}"
+                for key in ("predicted_views", "allocation_inr", "lower_views", "upper_views")
+            }
+            if creator_id not in message or not any(token in message for token in needed_numbers):
+                message, source = fallback, "fallback"
         record["assistant_response"] = AssistantResponse(
             route="answer_question",
             message=message,
@@ -1108,10 +1120,7 @@ class CampaignService:
                     "Approve plan button. " + message
                 )
         elif not_ready:
-            message = (
-                "Understood - I have not approved this plan; it remains a draft. Chat messages "
-                "cannot approve a plan; only the Approve plan button can approve it. " + fallback
-            )
+            message = "Understood - I have not approved this plan; it remains a draft. " + fallback
         else:
             message = fallback
         record["assistant_response"] = AssistantResponse(
@@ -1332,14 +1341,22 @@ class CampaignService:
                 message = generated
                 response_source = "ai"
         if re.search(r"\b(?:approve|approval|confirm|finali[sz]e|sign\s*off)\b", sentence, re.I):
-            summary = (
-                f"Revision v{revision.version} uses a ₹{revision.budget_inr:,.0f} budget with "
-                f"₹{revision.allocated_inr:,.0f} {revision.pricing_label} allocation across "
-                f"{len(revision.selected_creator_ids)} selected creators and "
-                f"{revision.predicted_total_views:,.0f} predicted views. "
-                "I have not approved this plan; chat messages cannot approve a plan. Click the "
-                "Approve plan button to approve it."
-            )
+            if "cannot approve" in message.lower():
+                summary = (
+                    f"Revision v{revision.version} uses a ₹{revision.budget_inr:,.0f} budget with "
+                    f"₹{revision.allocated_inr:,.0f} {revision.pricing_label} allocation across "
+                    f"{len(revision.selected_creator_ids)} selected creators and "
+                    f"{revision.predicted_total_views:,.0f} predicted views."
+                )
+            else:
+                summary = (
+                    f"Revision v{revision.version} uses a ₹{revision.budget_inr:,.0f} budget with "
+                    f"₹{revision.allocated_inr:,.0f} {revision.pricing_label} allocation across "
+                    f"{len(revision.selected_creator_ids)} selected creators and "
+                    f"{revision.predicted_total_views:,.0f} predicted views. "
+                    "I have not approved this plan; chat messages cannot approve a plan. Click "
+                    "the Approve plan button to approve it."
+                )
             message = f"{message} {summary}"
         record["assistant_response"] = AssistantResponse(
             route="change_plan",
