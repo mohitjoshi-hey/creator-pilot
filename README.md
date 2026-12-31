@@ -78,7 +78,7 @@ frontend/src/      # React + TypeScript product UI
 scripts/           # dataset validation, catalog builder, trends, evaluation, LLM baseline, manual topic export
 docs/research/     # committed aggregate evidence (validation, model eval, LLM result, manual topic labels)
 docs/REPORT.md     # measured results and requirement status
-docs/PROMPT5_METHOD.md  # pre-test blend and evaluation method
+docs/EVALUATION_METHOD.md  # pre-test blend and evaluation method
 .github/workflows/ci.yml
 ```
 
@@ -181,7 +181,7 @@ python3 scripts/run_sandboxed.py backend/.venv/bin/python scripts/export_topic_m
 ```
 
 Measured evidence is written to `docs/research/`. See `docs/REPORT.md` for
-measured results, baselines and limitations, and `docs/PROMPT5_METHOD.md` for
+measured results, baselines and limitations, and `docs/EVALUATION_METHOD.md` for
 the pre-test blend procedure.
 
 Privacy: the committed catalog uses sequential pseudonymous IDs `CP-001`...

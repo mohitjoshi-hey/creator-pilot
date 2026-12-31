@@ -10,7 +10,7 @@ Test candidate pool: **2,622** creators (one earliest non-blacklisted
 test-period video with an exact delta-6 target per creator), budget
 **₹10,00,000**. The current measured results come from
 `docs/research/model_eval.json`; see `docs/REPORT.md` for the full evaluation
-and `docs/PROMPT5_METHOD.md` for the fixed blend method.
+and `docs/EVALUATION_METHOD.md` for the fixed blend method.
 
 ---
 

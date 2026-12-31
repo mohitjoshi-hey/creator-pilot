@@ -7,7 +7,7 @@ invented numbers; every value is taken from
 `docs/research/llm_baseline.json`, `docs/research/topic_manual_check_50.json`
 or the committed `backend/app/data/demo_creators.json`. Full narrative results
 are in `docs/REPORT.md`; the pre-test Prompt 5 method is in
-`docs/PROMPT5_METHOD.md`; pricing notes are in `docs/DIAGNOSIS.md`.
+`docs/EVALUATION_METHOD.md`; pricing notes are in `docs/DIAGNOSIS.md`.
 
 ## 1. Research question
 
@@ -88,7 +88,7 @@ validated on train.
 - **Caveats:** Train has no usable-history rows; the selected weight and
   conformal interval rely on very few history creators; earlier metadata-only
   test results had already been seen before this blend evaluation. The method
-  was fixed in `docs/PROMPT5_METHOD.md` before the final test run.
+  was fixed in `docs/EVALUATION_METHOD.md` before the final test run.
 
 ## 5. Test metrics, coverage and baselines
 
@@ -197,7 +197,7 @@ history (1.04275, n = 464, 93.3%). Full tables are in `docs/REPORT.md` and
 
 ## 8. Evidence files and reproduction
 
-- `docs/PROMPT5_METHOD.md` — pre-test blend/evaluation method and caveats.
+- `docs/EVALUATION_METHOD.md` — pre-test blend/evaluation method and caveats.
 - `docs/research/dataset_validation.json` — dataset and split evidence.
 - `docs/research/model_eval.json` — blend, calibration, test, coverage,
   baselines, campaign, robustness and failure analysis.

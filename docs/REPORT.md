@@ -150,7 +150,7 @@ blend = w(n) * recent_creator_average + (1 - w(n)) * model    in log1p space
 
 ### Pre-test method and calibration split
 
-`docs/PROMPT5_METHOD.md` records the method fixed before the final test run.
+`docs/EVALUATION_METHOD.md` records the method fixed before the final test run.
 Train has no usable-history rows; calibration creators were split
 deterministically by double-hash parity:
 `channel_hash = sha256(channel_title)`,

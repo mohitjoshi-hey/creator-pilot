@@ -116,7 +116,7 @@ language and never invents metrics.
 
 - Research synthesis: `docs/research/RESEARCH.md`
 - Full measured report: `docs/REPORT.md`
-- Pre-test Prompt 5 method: `docs/PROMPT5_METHOD.md`
+- Pre-test Prompt 5 method: `docs/EVALUATION_METHOD.md`
 - Manual topic check: `docs/research/topic_manual_check_50.json`
 - Pricing/backtest notes: `docs/DIAGNOSIS.md`
 - Prompt log: `OPENCODE_LOG.md`
