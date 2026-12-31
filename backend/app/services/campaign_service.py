@@ -466,9 +466,9 @@ class CampaignService:
             )
             price = simulated_price_inr(creator["subscribers"])
             mandatory = creator_id in parsed.included_creators
-            explicitly_excluded = creator_id in parsed.excluded_creators
+            explicitly_excluded = creator_id in parsed.excluded_creators and not mandatory
             avoid_reason = intent_parser.avoid_match_reason(creator, parsed.brief.things_to_avoid)
-            avoid_excluded = avoid_reason is not None
+            avoid_excluded = avoid_reason is not None and not mandatory
             excluded = explicitly_excluded or avoid_excluded
             primary_topic = str(creator.get("primary_topic", "other"))
             relevant = not campaign_topics or primary_topic in campaign_topic_set
@@ -1086,6 +1086,7 @@ class CampaignService:
         follow_up: str | None = None,
         route: str = "answer_question",
         understanding_source: str = "fallback",
+        understood: str = "",
     ) -> CampaignOut:
         record["assistant_response"] = AssistantResponse(
             route=route,
@@ -1093,6 +1094,7 @@ class CampaignService:
             source="fallback",
             understanding_source="ai" if understanding_source == "ai" else "fallback",
             question=sentence,
+            understood=understood,
         )
         record["follow_up_question"] = follow_up
         return self._campaign_out(record)
@@ -1311,6 +1313,8 @@ class CampaignService:
         revision: PlanRevision,
         changes: list[str],
         understanding_source: str = "fallback",
+        *,
+        skip_llm_reply: bool = False,
     ) -> CampaignOut:
         previous = record["revisions"][-1]
         previously_avoided = {
@@ -1333,7 +1337,7 @@ class CampaignService:
         context, fallback = assistant.build_change_context(
             previous, revision, parsed.brief, changes, avoided_ids
         )
-        generated = llm.llm_compose_answer(sentence, context)
+        generated = None if skip_llm_reply else llm.llm_compose_answer(sentence, context)
         response_source = "fallback"
         message = fallback
         if generated and assistant.numbers_are_grounded(generated, context):
@@ -1374,6 +1378,8 @@ class CampaignService:
         sentence: str,
         interpretation: MessageInterpretation | None = None,
         interpretation_source: str | None = None,
+        *,
+        skip_llm_reply: bool = False,
     ) -> CampaignOut:
         source = "ai" if interpretation_source == "ai" else "fallback"
         parsed, changes = intent_parser.apply_refinement(
@@ -1387,7 +1393,13 @@ class CampaignService:
             change_summary=" ".join(changes),
         )
         return self._commit_revision(
-            record, sentence, parsed, revision, changes, interpretation_source or "fallback"
+            record,
+            sentence,
+            parsed,
+            revision,
+            changes,
+            interpretation_source or "fallback",
+            skip_llm_reply=skip_llm_reply,
         )
 
     def refine_campaign(self, campaign_id: str, sentence: str) -> CampaignOut:
@@ -1395,9 +1407,14 @@ class CampaignService:
         if not record:
             raise KeyError(campaign_id)
         cleaned = " ".join(sentence.strip().split())
-        interpretation, interpretation_source = intent_parser.interpret_message(
-            cleaned, record["parsed"].brief
-        )
+        exact_creator_command = intent_parser.is_exact_creator_command(cleaned)
+        if exact_creator_command:
+            interpretation = intent_parser.deterministic_interpret_message(cleaned)
+            interpretation_source = "fallback"
+        else:
+            interpretation, interpretation_source = intent_parser.interpret_message(
+                cleaned, record["parsed"].brief
+            )
         action = interpretation.action
         if action in ("approval_mention", "not_ready_to_approve"):
             return self._approval_message(
@@ -1448,8 +1465,18 @@ class CampaignService:
                         f"the saved plan (revision v{current.version})."
                     ),
                     understanding_source=interpretation_source,
+                    understood=(
+                        f"You asked to include {held_item.creator_id}. No plan changes "
+                        "were applied because this creator is on a payment hold."
+                    ),
                 )
-            return self._change_plan(record, cleaned, interpretation, interpretation_source)
+            return self._change_plan(
+                record,
+                cleaned,
+                interpretation,
+                interpretation_source,
+                skip_llm_reply=exact_creator_command,
+            )
         return self._answer_message(
             record, campaign_id, cleaned, understanding_source=interpretation_source
         )

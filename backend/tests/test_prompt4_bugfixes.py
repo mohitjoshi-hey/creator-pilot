@@ -1,6 +1,7 @@
 from datetime import date
 
 from app.schemas.campaign import ParsedIntent
+from app.services import llm
 from app.services.campaign_service import CampaignService, _build_agent_effects
 from app.services.catalog import list_creators
 from app.services.intent_parser import extract_go_live_date, extract_go_live_date_details
@@ -55,6 +56,10 @@ def test_conflict_hold_blocks_until_override_and_include_explains_hold():
     assert "held out" in message.lower()
     assert "₹0" in message
     assert "human review" in message.lower()
+    understood = included.assistant_response.understood
+    assert creator_id in understood
+    assert "asked to include" in understood.lower()
+    assert "asked a question" not in understood.lower()
 
     overridden = service.override_conflict(campaign.campaign_id, creator_id, True)
     overridden_item = next(
@@ -74,6 +79,80 @@ def test_conflict_hold_blocks_until_override_and_include_explains_hold():
         ).reason
         assert "override" in reason.lower()
         assert "still not selected" in reason.lower()
+
+
+def test_exact_include_and_exclude_commands_make_no_llm_calls(monkeypatch):
+    calls: list[str] = []
+
+    def fake_interpret(*args, **kwargs):
+        calls.append("interpret")
+        return None
+
+    def fake_compose(*args, **kwargs):
+        calls.append("compose")
+        return None
+
+    monkeypatch.setattr(llm, "llm_interpret_message", fake_interpret)
+    monkeypatch.setattr(llm, "llm_compose_answer", fake_compose)
+
+    service = CampaignService(predictor=DummyPredictor())
+    campaign = service.create_campaign(DEFAULT_SENTENCE)
+    selected_id = campaign.current_revision.selected_creator_ids[0]
+    excluded = service.refine_campaign(campaign.campaign_id, f"Exclude {selected_id}.")
+    assert excluded.current_revision.version == 2
+    excluded_item = next(
+        item for item in excluded.current_revision.items if item.creator_id == selected_id
+    )
+    assert excluded_item.selection_status == "excluded"
+    assert excluded.assistant_response is not None
+    assert excluded.assistant_response.source == "fallback"
+    assert excluded.assistant_response.understanding_source == "fallback"
+
+    fresh = service.create_campaign(DEFAULT_SENTENCE)
+    budget = fresh.current_revision.budget_inr
+    share = fresh.current_revision.constraints.max_budget_share_per_creator
+    include_item = next(
+        item
+        for item in fresh.current_revision.items
+        if not item.selected
+        and not item.conflict.active
+        and item.selection_status != "excluded"
+        and item.simulated_price_inr <= budget * share
+    )
+    included = service.refine_campaign(fresh.campaign_id, f"Include {include_item.creator_id}.")
+    assert included.current_revision.version == 2
+    updated_item = next(
+        item
+        for item in included.current_revision.items
+        if item.creator_id == include_item.creator_id
+    )
+    assert updated_item.selected is True
+    assert included.assistant_response is not None
+    assert included.assistant_response.source == "fallback"
+    assert included.assistant_response.understanding_source == "fallback"
+    assert calls == []
+
+
+def test_include_undoes_manager_avoid_exclusion():
+    service = CampaignService(predictor=DummyPredictor())
+    campaign = service.create_campaign(DEFAULT_SENTENCE)
+    excluded = service.refine_campaign(campaign.campaign_id, "No gaming creators.")
+    gaming_item = next(
+        item
+        for item in excluded.current_revision.items
+        if item.selection_status == "excluded"
+        and "avoid constraint" in item.status_reason
+        and not item.conflict.active
+    )
+    included = service.refine_campaign(campaign.campaign_id, f"Include {gaming_item.creator_id}.")
+    updated = next(
+        item
+        for item in included.current_revision.items
+        if item.creator_id == gaming_item.creator_id
+    )
+    assert updated.selected is True
+    assert updated.selection_status == "selected"
+    assert "Mandatory inclusion" in updated.status_reason
 
 
 def test_counterfactuals_without_trend_or_auditor_do_not_apply_conflict_hold():
