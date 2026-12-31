@@ -2,23 +2,47 @@ import { useEffect, useState } from 'react'
 import {
   approveCampaign,
   createCampaign,
+  fetchCampaign,
   fetchHealth,
   overrideConflictCap,
   refineCampaign,
 } from './api'
-import { AppShell, type WorkspaceTab } from './components/AppShell'
-import { AssistantReply } from './components/AssistantReply'
-import { CampaignHeader } from './components/CampaignHeader'
-import { CampaignStatusBar } from './components/CampaignStatusBar'
-import { CreatorsTab } from './components/CreatorsTab'
-import { HistoryTab } from './components/HistoryTab'
-import { IntelligenceTab } from './components/IntelligenceTab'
-import { OverviewTab } from './components/OverviewTab'
-import { PlannerWorkspace } from './components/PlannerWorkspace'
+import { AppShell } from './components/AppShell'
+import { CampaignRequired } from './components/CampaignRequired'
+import { LoadingState } from './components/ui'
 import type { CampaignOut, HealthOut } from './types'
+import { useAppRouter, type RouteId } from './lib/router'
+import { CreatorsPage } from './pages/CreatorsPage'
+import { HistoryPage } from './pages/HistoryPage'
+import { InsightsPage } from './pages/InsightsPage'
+import { MethodologyPage } from './pages/MethodologyPage'
+import { OverviewPage } from './pages/OverviewPage'
+import { PlannerPage } from './pages/PlannerPage'
 
 const DEMO_SENTENCE =
   'Plan a YouTube campaign for an AI productivity app with a budget of ₹10 lakh, prioritising education and technology.'
+
+const STORAGE_KEY = 'creator-pilot.campaign-id'
+
+function readStoredCampaignId(): string | null {
+  try {
+    return window.localStorage.getItem(STORAGE_KEY)
+  } catch {
+    return null
+  }
+}
+
+function storeCampaignId(campaignId: string | null) {
+  try {
+    if (campaignId) {
+      window.localStorage.setItem(STORAGE_KEY, campaignId)
+    } else {
+      window.localStorage.removeItem(STORAGE_KEY)
+    }
+  } catch {
+    // Storage can be unavailable in privacy-restricted browsers.
+  }
+}
 
 function extractErrorMessage(err: unknown): string {
   if (typeof err === 'object' && err !== null && 'response' in err) {
@@ -29,18 +53,49 @@ function extractErrorMessage(err: unknown): string {
 }
 
 export default function App() {
+  const { route, navigate } = useAppRouter()
   const [sentence, setSentence] = useState(DEMO_SENTENCE)
   const [refinement, setRefinement] = useState('')
   const [campaign, setCampaign] = useState<CampaignOut | null>(null)
   const [health, setHealth] = useState<HealthOut | null>(null)
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>('planner')
+  const [restoring, setRestoring] = useState(() => readStoredCampaignId() !== null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
+    let cancelled = false
     fetchHealth()
-      .then(setHealth)
-      .catch(() => setHealth(null))
+      .then((value) => {
+        if (!cancelled) setHealth(value)
+      })
+      .catch(() => {
+        if (!cancelled) setHealth(null)
+      })
+
+    const storedId = readStoredCampaignId()
+    if (!storedId) {
+      return () => {
+        cancelled = true
+      }
+    }
+
+    fetchCampaign(storedId)
+      .then((value) => {
+        if (!cancelled) {
+          setCampaign(value)
+          setSentence(value.parsed.original_sentence || DEMO_SENTENCE)
+        }
+      })
+      .catch(() => {
+        if (!cancelled) storeCampaignId(null)
+      })
+      .finally(() => {
+        if (!cancelled) setRestoring(false)
+      })
+
+    return () => {
+      cancelled = true
+    }
   }, [])
 
   async function run<T>(action: () => Promise<T>, onSuccess: (value: T) => void) {
@@ -56,13 +111,20 @@ export default function App() {
     }
   }
 
+  function handleNavigate(nextRoute: RouteId) {
+    setError(null)
+    navigate(nextRoute)
+  }
+
   function handleGenerate() {
     run(
       () => createCampaign(sentence),
       (result) => {
         setCampaign(result)
+        storeCampaignId(result.campaign_id)
+        setSentence(result.parsed.original_sentence || sentence)
         setRefinement('')
-        setActiveTab('overview')
+        navigate('planner')
       },
     )
   }
@@ -74,7 +136,6 @@ export default function App() {
       (result) => {
         setCampaign(result)
         setRefinement('')
-        setActiveTab(result.assistant_response?.route === 'change_plan' ? 'history' : 'overview')
       },
     )
   }
@@ -91,10 +152,10 @@ export default function App() {
           ...current,
           status: 'approved',
           approval_message: result.message,
-          revisions: current.revisions.map((rev) =>
-            rev.revision_id === result.approved_revision_id
-              ? { ...rev, approved: true }
-              : rev,
+          revisions: current.revisions.map((revision) =>
+            revision.revision_id === result.approved_revision_id
+              ? { ...revision, approved: true }
+              : revision,
           ),
           current_revision: { ...current.current_revision, approved: true },
         }
@@ -110,90 +171,80 @@ export default function App() {
     if (!campaign) return
     run(
       () => overrideConflictCap(campaign.campaign_id, creatorId, true),
-      (result) => {
-        setCampaign(result)
-        setActiveTab('creators')
-      },
+      (result) => setCampaign(result),
     )
   }
 
-  function handleSelectTab(tab: WorkspaceTab) {
-    setError(null)
-    setActiveTab(tab)
+  let content
+  if (restoring) {
+    content = <LoadingState label="Loading your campaign…" />
+  } else if (route === 'methodology') {
+    content = <MethodologyPage campaign={campaign} health={health} />
+  } else if (route === 'planner') {
+    content = (
+      <PlannerPage
+        campaign={campaign}
+        health={health}
+        sentence={sentence}
+        onSentenceChange={setSentence}
+        onGenerate={handleGenerate}
+        refinement={refinement}
+        onRefinementChange={setRefinement}
+        onRefine={handleRefine}
+        onApprove={handleApprove}
+        loading={loading}
+        error={error}
+        onNavigate={handleNavigate}
+      />
+    )
+  } else if (route === 'overview') {
+    content = (
+      <OverviewPage
+        campaign={campaign}
+        loading={loading}
+        error={error}
+        onApprove={handleApprove}
+        onNavigate={handleNavigate}
+      />
+    )
+  } else if (!campaign) {
+    content = <CampaignRequired route={route} onOpenPlanner={() => handleNavigate('planner')} />
+  } else if (route === 'creators') {
+    content = (
+      <CreatorsPage
+        campaign={campaign}
+        onExclude={(id) => handleRefine(`Exclude ${id}.`)}
+        onInclude={(id) => handleRefine(`Include ${id}.`)}
+        onOverrideConflict={handleOverrideConflict}
+        onApprove={handleApprove}
+        busy={loading}
+        error={error}
+      />
+    )
+  } else if (route === 'insights') {
+    content = (
+      <InsightsPage
+        campaign={campaign}
+        onApprove={handleApprove}
+        loading={loading}
+        error={error}
+        onNavigate={handleNavigate}
+      />
+    )
+  } else {
+    content = (
+      <HistoryPage
+        campaign={campaign}
+        onApprove={handleApprove}
+        loading={loading}
+        error={error}
+      />
+    )
   }
 
-  const hasCampaign = campaign !== null
-  const effectiveTab: WorkspaceTab = hasCampaign ? activeTab : 'planner'
-
   return (
-    <AppShell
-      health={health}
-      activeTab={effectiveTab}
-      onSelectTab={handleSelectTab}
-      hasCampaign={hasCampaign}
-    >
-      {!campaign || effectiveTab === 'planner' ? (
-        <PlannerWorkspace
-          sentence={sentence}
-          onSentenceChange={setSentence}
-          onSubmit={handleGenerate}
-          loading={loading}
-          error={error}
-          hasCampaign={hasCampaign}
-          health={health}
-        />
-      ) : (
-        <>
-          {effectiveTab === 'overview' ? (
-            <>
-              <CampaignHeader
-                campaign={campaign}
-                refinement={refinement}
-                onRefinementChange={setRefinement}
-                onRefine={handleRefine}
-                onApprove={handleApprove}
-                loading={loading}
-                error={error}
-              />
-              <AssistantReply
-                response={campaign.assistant_response}
-                followUp={campaign.follow_up_question}
-              />
-              <OverviewTab
-                key={campaign.current_revision.revision_id}
-                campaign={campaign}
-                onOpenCreators={() => handleSelectTab('creators')}
-                onRefine={handleRefine}
-                refining={loading}
-              />
-            </>
-          ) : (
-            <>
-              <CampaignStatusBar
-                campaign={campaign}
-                onApprove={handleApprove}
-                loading={loading}
-                error={error}
-              />
-              <AssistantReply
-                response={campaign.assistant_response}
-                followUp={campaign.follow_up_question}
-              />
-              {effectiveTab === 'creators' && (
-                <CreatorsTab
-                  campaign={campaign}
-                  busy={loading}
-                  onExclude={(id) => handleRefine(`Exclude ${id}.`)}
-                  onInclude={(id) => handleRefine(`Include ${id}.`)}
-                  onOverrideConflict={handleOverrideConflict}
-                />
-              )}
-              {effectiveTab === 'intelligence' && <IntelligenceTab campaign={campaign} />}
-              {effectiveTab === 'history' && <HistoryTab campaign={campaign} />}
-            </>
-          )}
-        </>
-      )}
+    <AppShell health={health} activeRoute={route} onNavigate={handleNavigate}>
+      {content}
     </AppShell>
   )
 }

@@ -1,0 +1,340 @@
+import { AlertTriangle, BookOpen, ShieldCheck } from 'lucide-react'
+import type { CampaignOut, HealthOut } from '../types'
+import {
+  ESTIMATE_DISCLOSURE,
+  PRICING_DISCLOSURE,
+  REVIEW_DISCLOSURE,
+  TOPIC_DISCLOSURE,
+  estimateTitle,
+  plainLanguage,
+} from '../lib/copy'
+import { PageHeader } from '../components/PageHeader'
+import { Panel, StatusTag } from '../components/ui'
+
+function Section({
+  title,
+  children,
+}: {
+  title: string
+  children: React.ReactNode
+}) {
+  return (
+    <section className="border-t border-slate-200 pt-6">
+      <h2 className="text-base font-semibold tracking-[-0.01em] text-slate-950">{title}</h2>
+      <div className="mt-3 space-y-3 text-sm leading-6 text-slate-600">{children}</div>
+    </section>
+  )
+}
+
+function EvalRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-100 py-2 last:border-b-0">
+      <dt className="text-slate-600">{label}</dt>
+      <dd className="font-medium tabular-nums text-slate-900">{value}</dd>
+    </div>
+  )
+}
+
+export function MethodologyPage({
+  campaign,
+  health,
+}: {
+  campaign: CampaignOut | null
+  health: HealthOut | null
+}) {
+  const asOfDate = campaign?.as_of_date ?? health?.as_of_date ?? '2024-12-10'
+  const revision = campaign?.current_revision ?? null
+  const caveats = revision?.items[0]?.prediction.caveats ?? []
+  const trend = campaign?.agents.trend_scout
+  const backtest = trend?.backtest_summary ?? null
+
+  return (
+    <div className="cp-fade-in">
+      <PageHeader
+        title="Methodology"
+        description="How Creator Pilot interprets a brief, estimates performance, reads topic signals and allocates budget."
+      />
+
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_280px] lg:items-start">
+        <div className="space-y-6">
+          <Panel className="p-5">
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
+              <div>
+                <h2 className="text-sm font-semibold text-slate-950">Important disclosures</h2>
+                <ul className="mt-2 list-disc space-y-1.5 pl-4 text-sm leading-6 text-slate-700">
+                  <li>{ESTIMATE_DISCLOSURE}</li>
+                  <li>{PRICING_DISCLOSURE}</li>
+                  <li>{TOPIC_DISCLOSURE}</li>
+                  <li>{REVIEW_DISCLOSURE}</li>
+                </ul>
+              </div>
+            </div>
+          </Panel>
+
+          <Section title="How a campaign plan is created">
+            <ol className="list-decimal space-y-3 pl-5">
+              <li>
+                <span className="font-medium text-slate-900">Interpret the brief.</span> The
+                natural-language request is converted into structured constraints: product,
+                audience, budget, priorities, topics, platform, things to avoid and creator
+                include/exclude rules. An optional language model can only interpret language and
+                explain results; a deterministic parser works without it, and the model never
+                invents metrics or optimisation results.
+              </li>
+              <li>
+                <span className="font-medium text-slate-900">Estimate creator performance.</span>{' '}
+                A trained model estimates next-post views with an uncertainty range and compares
+                the result with the creator's own history. Insufficient history is shown honestly.
+              </li>
+              <li>
+                <span className="font-medium text-slate-900">Add topic and review context.</span>{' '}
+                Public attention data provides an indicative topic signal. Quality checks flag
+                unusual patterns for human review; a rising topic combined with a review flag
+                places a payment hold until a human confirms review.
+              </li>
+              <li>
+                <span className="font-medium text-slate-900">Optimise the allocation.</span> A
+                budget-constrained optimiser selects creators and allocation amounts under the
+                brief's constraints using the performance estimates, topic adjustments and
+                simulated prices. A change in predictions or constraints can change the plan.
+              </li>
+            </ol>
+          </Section>
+
+          <Section title="Performance estimates and uncertainty">
+            <p>
+              <span className="font-medium text-slate-900">Target.</span> The dataset has no
+              upload timestamp, so the target is views at calendar day 6 after the first observed
+              reading — an approximate day-7 proxy with roughly ±1 day age uncertainty. It is
+              never described as verified day-7 views. It is not a guarantee of future campaign
+              performance.
+            </p>
+            <p>
+              <span className="font-medium text-slate-900">Model.</span> The base model is a
+              LightGBM regressor trained on chronological train/calibration/test splits with
+              purge gaps and no future information in features. Inputs are subscriber count,
+              video duration, missing-duration flag, category, title length and title word count.
+              Title text is not used, and target views or same-period sibling outcomes are
+              excluded. Subscriber counts were captured in the same crawl as the first view
+              reading, after upload — a documented temporal limitation.
+            </p>
+            <p>
+              <span className="font-medium text-slate-900">History-aware blend.</span> When a
+              creator has completed earlier outcomes, the model estimate is blended in log space
+              with the mean of up to five recent earlier outcomes using weight 0.40; with zero
+              usable history the model estimate is used alone. Fewer than three completed earlier
+              outcomes is treated as limited or insufficient history.
+            </p>
+            <p>
+              <span className="font-medium text-slate-900">Uncertainty range.</span> The 80%
+              prediction interval uses split-conformal calibration. It describes uncertainty for
+              a single creator estimate; the campaign total range shown in the app is a plain sum
+              of per-creator bounds, not a joint 80% campaign interval. Interval coverage varies
+              by how much history is available.
+            </p>
+            <div className="rounded-md border border-slate-200 bg-slate-50 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-slate-900">
+                  Measured evaluation summary
+                </h3>
+                <StatusTag tone="neutral">Temporal test · n = 5,954</StatusTag>
+              </div>
+              <dl className="mt-3 text-sm">
+                <EvalRow
+                  label="MAE (log1p), blended model vs recent-creator-average baseline"
+                  value="1.376 vs 1.571"
+                />
+                <EvalRow label="RMSE (log1p), blended model" value="1.764" />
+                <EvalRow label="80% interval coverage overall" value="83.0%" />
+                <EvalRow
+                  label="Coverage: no usable history · 1–2 earlier outcomes · ≥3 earlier outcomes"
+                  value="78.4% · 91.0% · 88.0%"
+                />
+                <EvalRow
+                  label="MAE with no usable history (n = 3,385)"
+                  value="1.523"
+                />
+                <EvalRow
+                  label="MAE with 1–2 earlier outcomes: blended vs recent-average"
+                  value="1.118 vs 1.035 (baseline better)"
+                />
+                <EvalRow
+                  label="MAE with ≥3 earlier outcomes: blended vs recent-average"
+                  value="1.221 vs 1.258"
+                />
+              </dl>
+              <p className="mt-3 text-xs leading-5 text-slate-500">
+                Overall error is high because this is an approximate proxy task with wide
+                view-count dispersion. The blend was fixed before the final test run using a small
+                calibration set; it loses to the simple recent-average baseline for creators with
+                only 1–2 earlier outcomes, and calibration coverage is not equal across history
+                groups. A fixed-sample language-model guessing baseline (n = 60) had MAE 1.729
+                versus 1.341 for the blended model on the same sample.
+              </p>
+            </div>
+            {caveats.length > 0 && (
+              <div className="rounded-md border border-amber-200 bg-amber-50 p-4 text-xs leading-5 text-amber-950">
+                <div className="font-semibold">Limitations attached to this campaign</div>
+                <ul className="mt-2 list-disc space-y-1 pl-4">
+                  {caveats.map((caveat) => (
+                    <li key={caveat}>{plainLanguage(caveat)}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </Section>
+
+          <Section title="Emerging topic interest">
+            <p>
+              Topic signals come from public attention data (Wikipedia Pageviews), not measured
+              creator growth or platform reach. Daily pageviews are filtered to information
+              available on or before the data date ({asOfDate}), modelled over a 14-day horizon
+              and used only as a bounded planning adjustment (0.90–1.10). Topics with too little
+              data, and the catch-all “other” topic, have no trend effect. Topic signals are
+              indicative only and do not guarantee creator growth.
+            </p>
+            <p>
+              The forecast is checked with a rolling-origin 14-day backtest against a simple
+              last-14-days baseline over {backtest ? `${backtest.window_count_total} windows and ${backtest.topic_count} topics` : '33 windows and 11 topics'}. Lower error is better; the model does not consistently beat the naive baseline.
+              {backtest && (
+                <>
+                  {' '}
+                  For this snapshot: mean model MAE {backtest.mean_model_mae_log1p.toFixed(4)} vs
+                  naive {backtest.mean_naive_mae_log1p.toFixed(4)} (log1p); model lower-error
+                  wins {backtest.model_wins} vs naive {backtest.naive_wins}.
+                </>
+              )}{' '}
+              Backtest windows end on or before the as-of date.
+            </p>
+          </Section>
+
+          <Section title="Review signals and payment holds">
+            <p>
+              Quality checks look for unusual performance patterns and assess brand relevance
+              from public metadata. A flag is a prompt for human review, never an accusation of
+              fraud. The emerging-creator review signal highlights creators with recent views
+              high relative to their followers over multiple supporting posts; it is a review
+              prompt, not an endorsement or a fraud finding.
+            </p>
+            <p>
+              When a topic is rising while a creator also carries a review flag, the plan places a
+              ₹0 spend hold on that creator and shows “Verify before paying.” The creator stays
+              out of the allocation until a manager confirms a human review. An override creates a
+              new revision, makes the creator eligible and keeps the original evidence and note on
+              record. The plan never automatically accuses a creator of fraud.
+            </p>
+          </Section>
+
+          <Section title="Budget allocation and pricing">
+            <p>
+              Creator selection and budget allocation are solved in Python with a mixed-integer
+              linear optimisation model (PuLP). Constraints include the campaign budget, minimum
+              creator count, maximum share per creator, mandatory and excluded creators, things
+              to avoid, relevance filtering and payment holds. Priority and topic signals adjust
+              planning weights within bounded limits; they do not alter displayed view estimates.
+            </p>
+            <p>
+              When no campaign topic matches the request, no relevance filter is applied and the
+              interface says so. Refinements create a new immutable revision and re-optimise the
+              plan. Approval is always an explicit action and never triggered by chat.
+            </p>
+            <div className="rounded-md border border-slate-200 bg-slate-50 p-4 text-sm">
+              <span className="font-medium text-slate-900">Simulated pricing formula:</span> price
+              per sponsored video post ={' '}
+              <span className="font-medium text-slate-900">
+                round to nearest ₹1,000 of min(₹1,75,000, ₹12,000 + 0.04 × subscribers)
+              </span>
+              . These are synthetic planning estimates, not market quotations or live platform
+              rates.
+            </div>
+          </Section>
+
+          <Section title="Data, privacy and as-of date">
+            <p>
+              The performance dataset is Candidate B, Zenodo record 14602718: 62,389 rows with
+              daily view-count observations but no upload-date column. First readings span
+              2024-09-30 to 2024-12-04, and 99.1% of approximate day-7 targets are within ±1 day
+              of calendar delta 6 from the first reading. Raw data and model artifacts remain out
+              of version control. Trend data is filtered to information on or before{' '}
+              <span className="font-medium text-slate-900">{asOfDate}</span>, and the same date
+              applies across retrieval, features, predictions and explanations.
+            </p>
+            <p>
+              The planning catalog contains 2,622 pseudonymous profiles (`CP-001` to `CP-2622`).
+              Creator names, channel names, video titles and raw IDs are excluded from the UI, API
+              responses, logs and committed docs. Wikipedia Pageviews data is attributed to the
+              Wikimedia Pageviews API.
+            </p>
+          </Section>
+
+          <Section title="What this product does not claim">
+            <ul className="list-disc space-y-1.5 pl-5">
+              <li>No guarantee of views, reach or campaign outcomes.</li>
+              <li>No claim that approximate day-7 proxies are verified day-7 performance.</li>
+              <li>No market pricing or live creator marketplace availability.</li>
+              <li>No joint 80% interval for the whole campaign from summed bounds.</li>
+              <li>No determination that a flagged creator has committed fraud.</li>
+            </ul>
+          </Section>
+        </div>
+
+        <aside className="space-y-4 lg:sticky lg:top-6">
+          <Panel className="p-4">
+            <div className="flex items-center gap-2 text-xs font-medium text-slate-500">
+              <BookOpen className="h-4 w-4" aria-hidden="true" />
+              Method summary
+            </div>
+            <dl className="mt-3 space-y-3 text-sm">
+              <div>
+                <dt className="text-xs text-slate-500">Data as of</dt>
+                <dd className="mt-0.5 font-medium tabular-nums text-slate-900">{asOfDate}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-slate-500">Performance estimate</dt>
+                <dd className="mt-0.5 font-medium text-slate-900">
+                  {campaign
+                    ? estimateTitle(campaign.predictor_mode, campaign.prediction_label)
+                    : 'Estimated creator views'}
+                </dd>
+                <dd className="mt-0.5 text-xs leading-5 text-slate-500">
+                  Approximate day-7 proxy, not verified day-7 views
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-slate-500">Pricing</dt>
+                <dd className="mt-0.5 font-medium text-slate-900">Simulated planning estimates</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-slate-500">Topic signal</dt>
+                <dd className="mt-0.5 font-medium text-slate-900">
+                  Indicative public attention proxy
+                </dd>
+              </div>
+              {revision && (
+                <div>
+                  <dt className="text-xs text-slate-500">Current shortlist</dt>
+                  <dd className="mt-0.5 text-xs leading-5 text-slate-600">
+                    {revision.pool_size} creators considered · {revision.relevant_candidates}{' '}
+                    relevant · {revision.eligible_candidates} eligible
+                  </dd>
+                </div>
+              )}
+            </dl>
+          </Panel>
+
+          <Panel className="p-4">
+            <div className="flex items-center gap-2 text-xs font-medium text-slate-500">
+              <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+              Privacy
+            </div>
+            <p className="mt-2 text-xs leading-5 text-slate-600">
+              All creator references are pseudonymous. No creator contact is made, and no
+              unnecessary personal information is shown.
+            </p>
+          </Panel>
+        </aside>
+      </div>
+    </div>
+  )
+}
