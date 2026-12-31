@@ -1,0 +1,75 @@
+export const ESTIMATE_DISCLOSURE =
+  'View estimates are approximate and use an approximate day-7 proxy, not verified day-7 views.'
+
+export const PRICING_DISCLOSURE =
+  'Creator prices are simulated estimates, not market quotations.'
+
+export const TOPIC_DISCLOSURE =
+  'Topic signals are indicative and based on public attention data, not measured creator growth.'
+
+export const REVIEW_DISCLOSURE =
+  'Review flags are prompts for human review, not fraud accusations.'
+
+export function isDummyPrediction(predictorMode: string, predictionLabel: string): boolean {
+  return predictorMode === 'dummy' || predictionLabel.toUpperCase().includes('DUMMY')
+}
+
+export function estimateTitle(predictorMode: string, predictionLabel: string): string {
+  return isDummyPrediction(predictorMode, predictionLabel)
+    ? 'Demo view estimates (DUMMY)'
+    : 'Estimated creator views'
+}
+
+export function estimateShortLabel(predictorMode: string, predictionLabel: string): string {
+  return isDummyPrediction(predictorMode, predictionLabel)
+    ? 'Demo estimate (DUMMY)'
+    : 'Estimated views'
+}
+
+export function estimateMethodNote(predictorMode: string, predictionLabel: string): string {
+  return isDummyPrediction(predictorMode, predictionLabel)
+    ? 'Placeholder values are shown because the trained model is unavailable.'
+    : 'Approximate day-7 proxy, not verified day-7 views.'
+}
+
+export function plainLanguage(text: string): string {
+  return text
+    .replaceAll('MODEL (APPROXIMATE DAY-7 PROXY)', 'estimated views (approximate day-7 proxy)')
+    .replaceAll('APPROXIMATE DAY-7 PROXY', 'approximate day-7 proxy')
+    .replaceAll('SIMULATED', 'simulated')
+}
+
+export function timingStatusLabel(status: string): string {
+  const labels: Record<string, string> = {
+    rising_into_go_live: 'Rising into go-live',
+    declining_before_go_live: 'Declining before go-live',
+    fading_before_go_live: 'Fading before go-live',
+    stable_into_go_live: 'Stable into go-live',
+    beyond_horizon: 'Beyond forecast window',
+    before_as_of: 'Before as-of date',
+    insufficient_forecast_data: 'Limited forecast data',
+    not_enough_data: 'Not enough data',
+    not_applicable: 'Not applicable',
+  }
+  return labels[status] ?? status.replaceAll('_', ' ')
+}
+
+export function agentInputLabel(agent: string): string {
+  const labels: Record<string, string> = {
+    trend_scout: 'Topic trends',
+    influencer_intel: 'Performance estimates',
+    campaign_auditor: 'Quality review',
+  }
+  return labels[agent] ?? agent.replaceAll('_', ' ')
+}
+
+export function selectionStatusLabel(status: string): string {
+  const labels: Record<string, string> = {
+    selected: 'Recommended',
+    excluded: 'Excluded',
+    blocked_by_conflict_cap: 'Payment hold pending review',
+    filtered_out_by_relevance: 'Low campaign relevance',
+    not_selected: 'Not selected',
+  }
+  return labels[status] ?? status.replaceAll('_', ' ')
+}

@@ -15,6 +15,11 @@ export async function createCampaign(sentence: string): Promise<CampaignOut> {
   return response.data
 }
 
+export async function fetchCampaign(campaignId: string): Promise<CampaignOut> {
+  const response = await client.get<CampaignOut>(`/api/campaigns/${campaignId}`)
+  return response.data
+}
+
 export async function refineCampaign(
   campaignId: string,
   sentence: string,
