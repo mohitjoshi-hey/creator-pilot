@@ -350,6 +350,7 @@ class PlanRevision(BaseModel):
     predicted_total_views: float
     lower_total_views: float
     upper_total_views: float
+    total_range_note: str = "Plain sum of per-creator 80% bounds; not a joint 80% plan interval."
     selected_creator_ids: list[str]
     items: list[CreatorPlanItem]
     constraints: PlanConstraints
@@ -387,6 +388,9 @@ class RevisionSummary(BaseModel):
     allocated_inr: float
     selected_creator_ids: list[str]
     predicted_total_views: float
+    lower_total_views: float = 0.0
+    upper_total_views: float = 0.0
+    total_range_note: str = "Plain sum of per-creator 80% bounds; not a joint 80% plan interval."
     approved: bool
     change_summary: str = ""
 

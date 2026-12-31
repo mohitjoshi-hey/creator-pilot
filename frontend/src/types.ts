@@ -294,6 +294,7 @@ export interface PlanRevision {
   predicted_total_views: number
   lower_total_views: number
   upper_total_views: number
+  total_range_note: string
   selected_creator_ids: string[]
   items: CreatorPlanItem[]
   constraints: {
