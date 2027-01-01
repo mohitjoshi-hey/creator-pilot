@@ -84,3 +84,12 @@ test('creator action tags use the agreed grammar helper', () => {
   assert.match(creators, /Quality review/)
   assert.doesNotMatch(creators, /Performance estimates affects this pick/)
 })
+
+test('supported-spend rule and unsupported fallback creators are visibly labelled', () => {
+  const creators = source('src/components/CreatorsTab.tsx')
+  assert.match(creators, /Category\/tags weak · allowed within/)
+  assert.match(creators, /Category\/tags weak · fallback below/)
+  const summary = source('src/components/RecommendationSummary.tsx')
+  assert.match(summary, /Category\/tag-supported creators:/)
+  assert.match(summary, /highest share attainable under current constraints/)
+})

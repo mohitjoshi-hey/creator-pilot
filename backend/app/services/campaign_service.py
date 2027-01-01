@@ -122,9 +122,9 @@ def _build_agent_effects(
         (
             "campaign_auditor",
             "Campaign Auditor",
-            "Re-optimises without the brand-fit priority boost, category/tag support "
-            "preference, auditor review flags or the ₹0 conflict hold; the topic relevance "
-            "filter still applies.",
+            "Re-optimises without the brand-fit priority boost, the 70% category/tag "
+            "supported-spend rule, auditor review flags or the ₹0 conflict hold; the topic "
+            "relevance filter still applies.",
         ),
     ]
     current_alloc: dict[str, float] = dict(main_result.allocations_inr)
@@ -737,6 +737,9 @@ class CampaignService:
         blocked_set = set(result.blocked_ids)
         max_share_blocked_set = set(result.blocked_by_max_share_ids)
         max_share_cap = parsed.budget_inr * parsed.max_budget_share_per_creator
+        supported_target_pct = round(result.supported_spend_target * 100)
+        supported_share_pct = round(result.supported_spend_share * 100, 1)
+        supported_rule_met = result.supported_spend_rule_met
         explain_started = perf_counter()
 
         items: list[CreatorPlanItem] = []
@@ -795,11 +798,21 @@ class CampaignService:
                     f"category '{creator.get('category_name', 'Unknown')}' and tags do not "
                     f"indicate campaign topic(s) {topics_text}"
                 )
-                fallback_reason = (
-                    "Chosen only because the plan cannot meet its minimum creator count "
-                    "without creators whose category or tags do not support the campaign "
-                    f"topic(s); {metadata_gap}. Verify relevance before paying."
-                )
+                if supported_rule_met:
+                    unsupported_selection_reason = (
+                        "Selected within the allowed unsupported-spend remainder: at least "
+                        f"{supported_target_pct}% of planned spend goes to creators whose "
+                        f"category or tags support the campaign topic(s); {metadata_gap}. "
+                        "Verify relevance before paying."
+                    )
+                else:
+                    unsupported_selection_reason = (
+                        "Chosen only because the plan cannot reach the "
+                        f"{supported_target_pct}% supported-spend target without creators "
+                        "whose category or tags do not support the campaign topic(s) "
+                        f"(best attainable supported share {supported_share_pct:.1f}%); "
+                        f"{metadata_gap}. Verify relevance before paying."
+                    )
                 if creator_id in parsed.included_creators:
                     status_reason = "Mandatory inclusion by manager constraint."
                     if not entry["relevant"]:
@@ -815,9 +828,9 @@ class CampaignService:
                         "₹0 conflict hold; original evidence remains visible."
                     )
                     if not entry["supported_by_metadata"]:
-                        status_reason += " " + fallback_reason
+                        status_reason += " " + unsupported_selection_reason
                 elif not entry["supported_by_metadata"]:
-                    status_reason = fallback_reason
+                    status_reason = unsupported_selection_reason
                 else:
                     status_reason = (
                         "Selected by the budget optimiser for high priority-weighted "
@@ -830,9 +843,9 @@ class CampaignService:
                         "Not selected: category "
                         f"'{creator.get('category_name', 'Unknown')}' and tags do not indicate "
                         f"campaign topic(s) {', '.join(campaign_topics) or 'none'}; the plan "
-                        "prefers creators whose category or tags support the campaign topic "
-                        "and only uses unsupported creators when needed to meet its minimum "
-                        "creator count."
+                        f"targets at least {supported_target_pct}% of planned spend on "
+                        "creators whose category or tags support the campaign topic(s), and "
+                        "this creator was not needed within that target or the fallback plan."
                     )
                     if conflict.override_applied:
                         status_reason = (
@@ -962,16 +975,12 @@ class CampaignService:
                 f"{result.effective_minimum_creators} eligible relevant creator(s) can fit "
                 "under the current budget and max-share assumption."
             )
-        fallback_unsupported_ids = [
-            creator_id
-            for creator_id in getattr(result, "selected_unsupported_ids", [])
-            if creator_id not in set(parsed.included_creators)
-        ]
-        if fallback_unsupported_ids:
+        if result.total_allocated_inr > 0 and not supported_rule_met:
             shortage_warnings.append(
-                f"{len(fallback_unsupported_ids)} creator(s) whose category or tags do not "
-                "support the campaign topic(s) were included only because the plan cannot "
-                "meet its minimum creator count without them."
+                f"Category/tag-supported creators account for {supported_share_pct:.1f}% of "
+                f"planned spend, below the {supported_target_pct}% target. The plan used the "
+                "highest supported-spend share attainable under the current budget and "
+                "constraints."
             )
         relevance_filter_applied = bool(campaign_topics)
         relevance_filter_note = (
@@ -984,7 +993,8 @@ class CampaignService:
             f"Pool size {pool_size}; relevant {relevant_candidates}; filtered out by relevance "
             f"{filtered_out_by_relevance}; excluded by avoid rules {excluded_by_avoid}; "
             f"eligible for solver {result.available_candidate_count}; selected "
-            f"{len(result.selected_ids)}; solve time {solve_time_ms:.1f} ms."
+            f"{len(result.selected_ids)}; supported-spend share {supported_share_pct:.1f}% "
+            f"(target {supported_target_pct}%); solve time {solve_time_ms:.1f} ms."
         )
         if relevance_filter_note:
             coverage_note += " " + relevance_filter_note
@@ -1039,6 +1049,9 @@ class CampaignService:
             plan_time_ms=round(plan_time_ms, 2),
             coverage_note=coverage_note,
             shortage_warnings=shortage_warnings,
+            supported_spend_share=round(result.supported_spend_share, 4),
+            supported_spend_target=result.supported_spend_target,
+            supported_spend_rule_met=supported_rule_met,
             topic_coverage=topic_coverage,
             relevance_filter_applied=relevance_filter_applied,
             relevance_filter_note=relevance_filter_note,

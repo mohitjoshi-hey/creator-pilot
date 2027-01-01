@@ -330,6 +330,9 @@ export interface PlanRevision {
   plan_time_ms: number
   coverage_note: string
   shortage_warnings: string[]
+  supported_spend_share: number
+  supported_spend_target: number
+  supported_spend_rule_met: boolean
   topic_coverage: Record<string, number>
   relevance_filter_applied: boolean
   relevance_filter_note: string
