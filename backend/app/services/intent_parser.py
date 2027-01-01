@@ -337,7 +337,9 @@ _PRIORITY_CUE_RE = re.compile(
 _AVOID_CUE_RE = re.compile(
     r"\b(?:no|avoid(?:s|ed|ing)?|without|skip(?:s|ped|ping)?|exclude(?:s|d|ing)?|"
     r"remov(?:e|es|ed|ing)|drop(?:s|ped|ping)?|get\s+rid\s+of|"
-    r"don'?t\s+want|do\s+not\s+want|not\s+interested\s+in|stop\s+using)\b",
+    r"don'?t\s+want|do\s+not\s+want|not\s+interested\s+in|stop\s+using|"
+    r"reduc(?:e|es|ed|ing)|lower(?:s|ed|ing)?|cut(?:s|ting)?|"
+    r"decreas(?:e|es|ed|ing)|trim(?:s|med|ming)?|shrink(?:s|ing)?|shrunk)\b",
     re.I,
 )
 _AVOID_BREAK_RE = re.compile(
@@ -380,6 +382,18 @@ _TRUST_WORD_RE = re.compile(r"\btrust(?:worthy|worthiness)?\b", re.I)
 _TRUST_NOTE = "Trust cannot be measured by this app; no trust metric or trust score exists."
 _QUESTION_OPEN_RE = re.compile(
     r"^\s*(?:why|what|how|should|is|are|am|do|does|did|when|where|which|who|whom|whose)\b",
+    re.I,
+)
+_GO_LIVE_MENTION_RE = re.compile(
+    r"\b(?:go\s+live|launch\s+date|launch\s+the\s+campaign|start\s+the\s+campaign)\b",
+    re.I,
+)
+_GO_LIVE_HYPOTHETICAL_RE = re.compile(
+    r"\b(?:what\s+if|what\s+would\s+happen\s+if|suppose|supposing|hypothetically)\b",
+    re.I,
+)
+_GO_LIVE_QUESTION_RE = re.compile(
+    r"^\s*(?:should|when|would|will|is\s+it|does\s+it)\b[^?]{0,80}\b(?:go\s+live|launch)\b",
     re.I,
 )
 _RELATIVE_BUDGET_DECREASE_RE = re.compile(
@@ -873,8 +887,8 @@ def normalize_avoid_terms(raw_terms: list[str]) -> tuple[list[str], list[str]]:
     for raw in raw_terms:
         term = " ".join(str(raw).lower().split())
         term = re.sub(
-            r"^(?:(?:no|avoid|without|skip|exclude|remove|drop)\s+"
-            r"|(?:the|any|all|some|more)\s+)+",
+            r"^(?:(?:no|avoid|without|skip|exclude|remove|drop|reduce|lower|cut|"
+            r"decrease|trim|shrink)\s+|(?:the|any|all|some|more)\s+)+",
             "",
             term,
         )
@@ -1066,6 +1080,43 @@ def extract_add_category_terms(sentence: str) -> tuple[list[str], list[str]]:
     return _unique(categories), _unique(priorities)
 
 
+def _has_change_fields(interpretation: MessageInterpretation) -> bool:
+    return bool(
+        interpretation.budget_inr is not None
+        or interpretation.budget_delta_inr is not None
+        or interpretation.avoid_add
+        or interpretation.avoid_remove
+        or interpretation.priorities_add
+        or interpretation.priorities_remove
+        or interpretation.creator_categories_add
+        or interpretation.topics_add
+        or interpretation.include_creator_ids
+        or interpretation.exclude_creator_ids
+        or interpretation.product.strip()
+        or interpretation.audience.strip()
+        or interpretation.goal_metric.strip()
+        or interpretation.topics is not None
+        or interpretation.creator_categories is not None
+        or interpretation.max_budget_share_per_creator is not None
+        or interpretation.minimum_creators is not None
+    )
+
+
+def _is_go_live_what_if(
+    sentence: str, go_live_date: date | None, go_live_issue: str | None
+) -> bool:
+    mentions = bool(
+        go_live_date is not None
+        or go_live_issue is not None
+        or _GO_LIVE_MENTION_RE.search(sentence)
+    )
+    if not mentions:
+        return False
+    if _GO_LIVE_HYPOTHETICAL_RE.search(sentence):
+        return True
+    return bool(_GO_LIVE_QUESTION_RE.match(sentence))
+
+
 def _finalize_interpretation(
     interpretation: MessageInterpretation, sentence: str
 ) -> MessageInterpretation:
@@ -1141,6 +1192,14 @@ def _finalize_interpretation(
         updated.budget_inr = None
 
     go_live_date, go_live_issue = extract_go_live_date_details(sentence)
+    if _is_go_live_what_if(sentence, go_live_date, go_live_issue) and not _has_change_fields(
+        updated
+    ):
+        updated.action = "what_if_go_live"
+        updated.notes = _dedupe_limited(
+            [*updated.notes, "Hypothetical go-live timing only; the saved plan is not changed."]
+        )
+        return updated
     if (go_live_date is not None or go_live_issue is not None) and updated.action in {
         "ask_question",
         "no_change",
@@ -1208,6 +1267,7 @@ def deterministic_interpret_message(sentence: str) -> MessageInterpretation:
             )
         )
     )
+    go_live_what_if = _is_go_live_what_if(cleaned, go_live_date, go_live_issue)
     concrete_fields = any(
         [
             budget_change,
@@ -1220,6 +1280,21 @@ def deterministic_interpret_message(sentence: str) -> MessageInterpretation:
             go_live_change,
         ]
     )
+
+    if go_live_what_if and not any(
+        [
+            budget_change,
+            bool(avoid_terms),
+            bool(allow_terms),
+            bool(excluded_ids),
+            bool(included_ids),
+            bool(add_categories),
+            assumption_change,
+        ]
+    ):
+        result.action = "what_if_go_live"
+        result.notes = ["Hypothetical go-live timing only; the saved plan is not changed."]
+        return _finalize_interpretation(result, cleaned)
 
     if allow_terms and not excluded_ids and not included_ids:
         result.action = "allow_categories"
@@ -1659,6 +1734,7 @@ def apply_refinement(
         "ask_question",
         "ask_for_budget",
         "hypothetical_budget",
+        "what_if_go_live",
         "no_change",
         "explain_limitation",
         "approval_mention",

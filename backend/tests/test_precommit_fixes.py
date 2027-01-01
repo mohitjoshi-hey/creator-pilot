@@ -44,7 +44,7 @@ class FakeGeminiModels:
 
 
 class FakeGeminiClient:
-    def __init__(self) -> None:
+    def __init__(self, *args, **kwargs) -> None:
         self.models = FakeGeminiModels()
 
 

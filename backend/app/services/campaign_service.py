@@ -1312,6 +1312,60 @@ class CampaignService:
         record["follow_up_question"] = None
         return self._campaign_out(record)
 
+    def _what_if_go_live(
+        self,
+        record: dict[str, Any],
+        sentence: str,
+        interpretation_source: str = "fallback",
+    ) -> CampaignOut:
+        current = record["revisions"][-1]
+        go_live_date, go_live_issue = intent_parser.extract_go_live_date_details(sentence)
+        if go_live_date is None:
+            reason = go_live_issue or (
+                "Tell me the hypothetical go-live date (for example 5 January or next week) "
+                "and I will compare it with the saved plan without changing it."
+            )
+            return self._simple_answer(
+                record,
+                sentence,
+                f"{reason} The saved plan v{current.version} is unchanged.",
+                understanding_source=interpretation_source,
+            )
+        horizon_start, horizon_end_text = forecast_window()
+        horizon_end = date.fromisoformat(horizon_end_text)
+        as_of = date.fromisoformat(AS_OF_DATE)
+        warnings, assessments = _plan_go_live_timing(
+            current.items,
+            record["parsed"].campaign_topics,
+            go_live=go_live_date,
+            as_of=as_of,
+            horizon_end=horizon_end,
+        )
+        context, fallback = assistant.build_go_live_what_if_context(
+            current,
+            hypothetical_date=go_live_date.isoformat(),
+            hypothetical_source="manager",
+            hypothetical_warnings=warnings,
+            hypothetical_assessments=[
+                assessment.model_dump(mode="json") for assessment in assessments
+            ],
+            current_assessments=[
+                assessment.model_dump(mode="json")
+                for assessment in current.go_live.timing_assessments
+            ],
+        )
+        message, source = self._compose_reply(sentence, context, fallback)
+        record["assistant_response"] = AssistantResponse(
+            route="answer_question",
+            message=message,
+            source=source,
+            understanding_source="ai" if interpretation_source == "ai" else "fallback",
+            question=sentence,
+            fallback_notice=llm.fallback_notice(),
+        )
+        record["follow_up_question"] = None
+        return self._campaign_out(record)
+
     def _limitation_message(
         self,
         record: dict[str, Any],
@@ -1430,6 +1484,7 @@ class CampaignService:
         understanding_source: str = "fallback",
         *,
         skip_llm_reply: bool = False,
+        notice: str = "",
     ) -> CampaignOut:
         previous = record["revisions"][-1]
         previously_avoided = {
@@ -1477,6 +1532,8 @@ class CampaignService:
                     "the Approve plan button to approve it."
                 )
             message = f"{message} {summary}"
+        if notice:
+            message = f"{message} {notice}"
         record["assistant_response"] = AssistantResponse(
             route="change_plan",
             message=message,
@@ -1488,6 +1545,32 @@ class CampaignService:
         )
         return self._campaign_out(record)
 
+    def _no_change_message(
+        self,
+        record: dict[str, Any],
+        interpretation: MessageInterpretation | None,
+        error: ValueError,
+    ) -> str:
+        current = record["revisions"][-1]
+        if interpretation is not None and interpretation.action == "exclude_categories":
+            terms, _ = intent_parser.normalize_avoid_terms(interpretation.avoid_add)
+            if terms:
+                label = ", ".join(terms)
+                return (
+                    f"No plan change: {label} creators are already excluded by the saved "
+                    "plan, so there are none left to reduce or remove. "
+                    f"Revision v{current.version} is unchanged."
+                )
+        if interpretation is not None and interpretation.action == "change_priorities":
+            return (
+                "No plan change: the saved plan already reflects those priorities. "
+                f"Revision v{current.version} is unchanged."
+            )
+        return (
+            "No plan change: that request does not change the budget, priorities, creators "
+            f"or topics in the saved plan. Revision v{current.version} is unchanged."
+        )
+
     def _change_plan(
         self,
         record: dict[str, Any],
@@ -1496,12 +1579,26 @@ class CampaignService:
         interpretation_source: str | None = None,
         *,
         skip_llm_reply: bool = False,
+        notice: str = "",
     ) -> CampaignOut:
         source = "ai" if interpretation_source == "ai" else "fallback"
-        parsed, changes = intent_parser.apply_refinement(
-            record["parsed"], sentence, interpretation, source if interpretation else None
-        )
-        self._validate_constraints(parsed)
+        try:
+            parsed, changes = intent_parser.apply_refinement(
+                record["parsed"], sentence, interpretation, source if interpretation else None
+            )
+            self._validate_constraints(parsed)
+        except ValueError as exc:
+            if "Could not find" not in str(exc):
+                raise
+            message = self._no_change_message(record, interpretation, exc)
+            if notice:
+                message = f"{message} {notice}"
+            return self._simple_answer(
+                record,
+                sentence,
+                message,
+                understanding_source=interpretation_source or "fallback",
+            )
         previous = record["revisions"][-1]
         revision = self._build_revision(
             parsed,
@@ -1516,6 +1613,7 @@ class CampaignService:
             changes,
             interpretation_source or "fallback",
             skip_llm_reply=skip_llm_reply,
+            notice=notice,
         )
 
     def refine_campaign(self, campaign_id: str, sentence: str) -> CampaignOut:
@@ -1543,6 +1641,8 @@ class CampaignService:
             return self._ask_for_budget(record, cleaned, interpretation_source)
         if action == "hypothetical_budget":
             return self._hypothetical_budget(record, cleaned, interpretation, interpretation_source)
+        if action == "what_if_go_live":
+            return self._what_if_go_live(record, cleaned, interpretation_source)
         if action == "explain_limitation":
             return self._limitation_message(record, cleaned, interpretation, interpretation_source)
         if action == "allow_categories":
@@ -1569,6 +1669,33 @@ class CampaignService:
             ]
             if held:
                 held_item = held[0]
+                held_ids = {item.creator_id for item in held}
+                other_interpretation = interpretation.model_copy(
+                    update={
+                        "include_creator_ids": [
+                            cid
+                            for cid in interpretation.include_creator_ids
+                            if cid.upper() not in held_ids
+                        ]
+                    }
+                )
+                if intent_parser._has_change_fields(other_interpretation):
+                    held_text = ", ".join(item.creator_id for item in held)
+                    notice = (
+                        f"Note: {held_text} is held out of the plan with a ₹0 conflict "
+                        f"spend cap: Trend Scout shows rising attention for "
+                        f"'{held_item.trend.topic_label}' while Campaign Auditor flags an "
+                        "unusual pattern. Verify before paying. Confirm a human review "
+                        "override first to make the creator eligible."
+                    )
+                    return self._change_plan(
+                        record,
+                        cleaned,
+                        other_interpretation,
+                        interpretation_source,
+                        skip_llm_reply=exact_creator_command,
+                        notice=notice,
+                    )
                 return self._simple_answer(
                     record,
                     cleaned,

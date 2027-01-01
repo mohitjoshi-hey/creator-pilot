@@ -113,7 +113,7 @@ def test_gemini_message_interpretation_request_uses_schema(monkeypatch):
             return SimpleNamespace(parsed=expected)
 
     class FakeClient:
-        def __init__(self, api_key):
+        def __init__(self, api_key, **kwargs):
             assert api_key == "test-key-not-real"
             self.models = FakeModels()
 
@@ -132,7 +132,7 @@ def test_gemini_interpretation_failure_logs_without_key(monkeypatch, caplog):
             raise RuntimeError("secret-key-value should never be logged")
 
     class FakeClient:
-        def __init__(self, api_key):
+        def __init__(self, api_key, **kwargs):
             assert api_key == "secret-key-value"
             self.models = FailingModels()
 
