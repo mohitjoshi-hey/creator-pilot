@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   BookOpen,
   ChartNoAxesCombined,
@@ -143,6 +143,27 @@ export function AppShell({
   conversation?: ReactNode
 }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const [dockHeight, setDockHeight] = useState(0)
+  const dockRef = useRef<HTMLDivElement | null>(null)
+  const hasConversation = Boolean(conversation)
+
+  useEffect(() => {
+    const element = dockRef.current
+    if (!hasConversation || !element) {
+      setDockHeight(0)
+      return
+    }
+    const update = () => setDockHeight(element.getBoundingClientRect().height)
+    update()
+    const observer =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null
+    observer?.observe(element)
+    window.addEventListener('resize', update)
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener('resize', update)
+    }
+  }, [hasConversation])
 
   function handleMobileNavigate(route: RouteId) {
     setMobileMenuOpen(false)
@@ -212,13 +233,23 @@ export function AppShell({
         </header>
 
         <main
-          className={`mx-auto w-full max-w-[1240px] flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8 ${
-            conversation ? 'pb-64' : ''
-          }`}
+          className="mx-auto w-full max-w-[1240px] flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8"
+          style={
+            hasConversation
+              ? { paddingBottom: Math.max(dockHeight + 24, 96) }
+              : undefined
+          }
         >
           {children}
         </main>
-        {conversation}
+        {conversation && (
+          <div
+            ref={dockRef}
+            className="fixed inset-x-0 bottom-0 z-40 lg:left-[240px]"
+          >
+            {conversation}
+          </div>
+        )}
       </div>
     </div>
   )
