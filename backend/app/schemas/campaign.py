@@ -96,6 +96,7 @@ class AssistantResponse(BaseModel):
     understood: str = ""
     changed: list[str] = []
     approved: bool = False
+    fallback_notice: str = ""
 
 
 class FeatureContribution(BaseModel):
