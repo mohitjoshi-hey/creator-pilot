@@ -18,7 +18,7 @@ temporal leakage, fabricated metrics or misleading labels?
 
 ## 2. Dataset feasibility and validation
 
-- **Source:** Candidate B, Zenodo record 14602718, `videos.pkl` (62,370,491
+- **Source:** Fixed-age YouTube dataset, Zenodo record 14602718, `videos.pkl` (62,370,491
   bytes), MD5 `c87a70e4ff0c437d58513f5e60830225` verified, pickle opcode
   allowlist passed, loaded only inside `bwrap`
   (`--unshare-net --unshare-pid`, empty environment, read-only repo except

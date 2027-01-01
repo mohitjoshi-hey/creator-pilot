@@ -185,12 +185,11 @@ was run.
 - Charts show the top 12 selected creators rather than all selected creators or
   a separate budget-distribution chart; the full rows remain in the Creators
   tab.
-- The refinement composer lives on Overview by design. Other tabs keep a
-  compact status/approval bar; moving refinement into a dedicated drawer or
-  modal would be a possible future UX enhancement.
-- Approval messages from the backend use Western digit grouping
-  (`₹600,000`) while frontend formatting uses Indian grouping (`₹6,00,000`);
-  this cosmetic mismatch comes from the existing backend message string.
+- The refinement composer lives on Campaign Planner by design. Other pages keep
+  a single small “Change plan” link; moving refinement into a dedicated drawer
+  or modal would be a possible future UX enhancement.
+- Approval messages from the backend and frontend formatting both use Indian
+  digit grouping (`₹6,00,000`).
 - No persisted dark theme, toast system or command palette was added; these are
   not required by the current API or workflow.
 - Browser verification is local and ad hoc; CI currently runs lint/build/tests

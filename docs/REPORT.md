@@ -32,7 +32,7 @@ repository scripts and tests in `docs/research/`; nothing is fabricated.
 
 **Status: DONE**
 
-- Candidate B: Zenodo record 14602718 (`videos.pkl`, 62,370,491 bytes).
+- Fixed-age YouTube dataset: Zenodo record 14602718 (`videos.pkl`, 62,370,491 bytes).
 - MD5 verified actual = expected = `c87a70e4ff0c437d58513f5e60830225`.
 - Pickle opcode scan allowlist passed; loaded only inside `bwrap`
   (`--unshare-net --unshare-pid`, empty environment, read-only repo bind,
@@ -272,9 +272,9 @@ blacklisted excluded. Realised values are approximate day-7 proxies.
 
 | Campaign | Creators | Simulated spend | Remaining | Predicted total views | Realised total views proxy | Realised mean | Realised median |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Our blended model-optimised PuLP picks | 11 | ₹992,000 | ₹8,000 | 1,436,487.6 | 11,717,944.0 | 1,065,267.6 | **170,726.0** |
-| Most-followed greedy baseline | 6 | ₹999,000 | ₹1,000 | 398,958.9 | **70,485,469.0** | 11,747,578.2 | 70,032.0 |
-| Recent-average-optimised PuLP picks | 23 | ₹1,000,000 | ₹0 | 1,165,266.5 | 9,398,188.0 | 408,616.9 | 79,229.0 |
+| Our blended model-optimised PuLP picks | 11 | ₹9,92,000 | ₹8,000 | 1,436,487.6 | 11,717,944.0 | 1,065,267.6 | **170,726.0** |
+| Most-followed greedy baseline | 6 | ₹9,99,000 | ₹1,000 | 398,958.9 | **70,485,469.0** | 11,747,578.2 | 70,032.0 |
+| Recent-average-optimised PuLP picks | 23 | ₹10,00,000 | ₹0 | 1,165,266.5 | 9,398,188.0 | 408,616.9 | 79,229.0 |
 
 On this single test snapshot, our model-optimised plan **does not beat** the
 most-followed baseline on realised total proxy views (11,717,944 vs
@@ -375,8 +375,8 @@ python3 scripts/run_sandboxed.py backend/.venv/bin/python scripts/export_topic_m
   mandatory creators exceeding budget, and infeasible solver statuses.
 - Pricing is explicitly `SIMULATED`:
   `round_to_1000(min(175000, 12000 + 0.04 * subscribers))`.
-- In the 2,622-creator catalog, 174 creators (6.64%) reach the ₹175,000 price
-  cap; catalog simulated prices range from ₹12,000 to ₹175,000 (median
+- In the 2,622-creator catalog, 174 creators (6.64%) reach the ₹1,75,000 price
+  cap; catalog simulated prices range from ₹12,000 to ₹1,75,000 (median
   ₹22,000). All prices are simulated, not market quotes.
 
 Proving command:
@@ -499,11 +499,11 @@ cd frontend && npm run lint && npm run build
     CP-1475 (Gaming, ₹1,66,000), CP-2450 (Entertainment, ₹49,000), CP-2461
     (Science & Technology, ₹34,000). Added creator: CP-1509 (Gaming,
     ₹25,000). Overlap = 10 creators.
-  - Approval message: "Approved revision v2 (11 creators, ₹599,000 simulated
+  - Approval message: "Approved revision v2 (11 creators, ₹5,99,000 simulated
     spend)." Revision history is preserved.
 - Brief sensitivity measured locally with the trained model and Gemini
   disabled: the sunscreen brief produced topics skincare/beauty/student life,
-  19 selected creators, ₹10,00,000 SIMULATED allocated and 357,759.3 predicted
+  22 selected creators, ₹10,00,000 SIMULATED allocated and 357,310.5 predicted
   proxy views; the AI-productivity brief produced topics study/tech, 14 selected
   creators, ₹9,98,000 SIMULATED allocated and 577,112.5 predicted proxy views.
   Selected creator overlap and topic overlap were both 0.
@@ -651,7 +651,7 @@ cd ../frontend && npm run lint && npm test && npm run build
 
 ## Key limitations and assumptions
 
-1. Candidate B has no upload timestamp; target is an approximate day-7 proxy
+1. The fixed-age YouTube dataset has no upload timestamp; target is an approximate day-7 proxy
    (`delta 6` from first reading), not verified day-7 performance.
 2. Subscriber counts are post-upload crawl observations, not historical
    as-of-upload snapshots.

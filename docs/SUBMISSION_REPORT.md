@@ -12,7 +12,7 @@ No result below is estimated or fabricated.
 
 ## 1. Data and preparation
 
-**Source and licence.** Candidate B is Zenodo record
+**Source and licence.** The fixed-age YouTube dataset is Zenodo record
 [14602718](https://zenodo.org/records/14602718), “YouTube Videos With View Count
 Time Series”, DOI `10.5281/zenodo.14602718`, licensed **Creative Commons
 Attribution 4.0 International (CC BY 4.0)** as recorded in DataCite metadata.
@@ -133,8 +133,8 @@ model-only (1.42951 / 1.86902) and recent-average (1.47679 / 1.85073).
 
 **Campaign-level check (₹10,00,000, same SIMULATED prices, 2,622 creators).**
 On the single full test snapshot, model-optimised PuLP picks (11 creators,
-₹992,000 spend) had realised total proxy views 11,717,944 vs most-followed
-greedy baseline 70,485,469 (6 creators, ₹999,000); the result is **negative**
+₹9,92,000 spend) had realised total proxy views 11,717,944 vs most-followed
+greedy baseline 70,485,469 (6 creators, ₹9,99,000); the result is **negative**
 and reported honestly. Model picks had higher realised median (170,726 vs
 70,032). Across 500 random pools of 200 creators, the model had the best median
 realised total (1,850,178 vs 1,625,308 most-followed), win rate 0.558, and beat
@@ -147,15 +147,15 @@ only a proxy.
 
 **Product check — sunscreen brief (real trained model, no Gemini key):**
 “We are launching a sunscreen for college students and we have ₹10 lakh.”
-produced 19 selected creators, ₹10,00,000 SIMULATED allocated, predicted total
-**357,759.3** views (plain sum of per-creator 80% bounds 33,449–3,824,716;
+produced 22 selected creators, ₹10,00,000 SIMULATED allocated, predicted total
+**357,310.5** views (plain sum of per-creator 80% bounds 33,404–3,819,947;
 APPROXIMATE DAY-7 PROXY). The AI-productivity brief gave a different plan
 (topics study/tech, 14 selected creators, 577,112.5 views) with zero selected
 creator overlap. “Reduce budget to ₹6 lakh.” produced v2 with 15 creators,
 ₹6,00,000 SIMULATED allocated, predicted total **269,128.6** views (delta
-−88,630.7; bounds 25,162–2,877,195), dropped 5 creators and added 1, and
+−88,181.9; bounds 25,162–2,877,195), dropped 7 creators and added 0, and
 preserved revision history. Approval recorded “Approved revision v2 (15
-creators, ₹600,000 simulated spend).”
+creators, ₹6,00,000 simulated spend).”
 
 Local deterministic timings (Gemini disabled) ranged from 1.26–2.20 s for
 refinements and 1.44–3.04 s for creates across briefs and fresh runs; one cold
@@ -202,7 +202,7 @@ and live host verification are separate steps.
 
 ## 5. Limitations and assumptions
 
-- Candidate B has no upload date: target is an approximate day-7 proxy (calendar
+- The fixed-age YouTube dataset has no upload date: target is an approximate day-7 proxy (calendar
   delta 6, roughly ±1 day age uncertainty), not verified day-7 performance.
 - Subscribers were crawled after upload, not at a historical as-of-upload time;
   this is a disclosed temporal leak risk.

@@ -72,11 +72,11 @@ excluded or auditor-conflict constraints.
 ### Why the plan counts differ
 
 - **Backtest pool:** 2,622 candidates with subscriber counts up to 333 million.
-  Under the current linear formula, **174 candidates (6.64%) hit the ₹175,000
+  Under the current linear formula, **174 candidates (6.64%) hit the ₹1,75,000
   price cap**. There is no explicit creator-count limit; the solver selects
   whichever combination best fits the budget and predicted views.
 - **Current app catalog:** the same 2,622-creator aggregate catalog is used by
-  the app. Simulated prices range from ₹12,000 to ₹175,000 (median ₹22,000);
+  the app. Simulated prices range from ₹12,000 to ₹1,75,000 (median ₹22,000);
   the 174 capped creators are present there too. The difference between plan
   counts (11 vs 6 vs 23) comes from differing predicted-view scores and prices,
   not from different price formulas.

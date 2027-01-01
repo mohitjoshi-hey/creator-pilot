@@ -8,10 +8,10 @@ evaluation is run once after this method is fixed, and is not used for tuning.
 
 ## Data and target
 
-- Dataset: Candidate B (`videos.pkl`, MD5 verified) loaded only through the
+- Dataset: fixed-age YouTube dataset (`videos.pkl`, MD5 verified) loaded only through the
   isolated `bwrap` sandbox.
 - Target: `log1p(views at calendar delta 6 from first reading)` — an
-  **APPROXIMATE DAY-7 PROXY**, never verified day-7 views. Candidate B has no
+  **APPROXIMATE DAY-7 PROXY**, never verified day-7 views. The fixed-age YouTube dataset has no
   upload-date column.
 - Time splits (with non-overlapping outcome windows):
   - Train: 2024-09-30 to 2024-11-10.

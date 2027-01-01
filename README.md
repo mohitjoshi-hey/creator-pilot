@@ -34,7 +34,7 @@ the full data flow, tool rationale and deployment shape.
 
 ## Important labels and assumptions
 
-- **APPROXIMATE DAY-7 PROXY**: Candidate B has no upload timestamp. The target is
+- **APPROXIMATE DAY-7 PROXY**: The fixed-age YouTube dataset has no upload timestamp. The target is
   `log1p(views at calendar delta 6 from the first reading)`, roughly +/-1 day
   age uncertainty. It is never described as verified day-7 views.
 - **SIMULATED prices**: every creator price is simulated with
@@ -71,7 +71,7 @@ backend/
     schemas/campaign.py
     services/      # predictor, optimizer, parser, agents, explanations, orchestrator
     main.py
-  data/raw/        # gitignored raw Candidate B pickle
+  data/raw/        # gitignored raw fixed-age dataset pickle
   data/processed/  # gitignored temporary sanitized files
   models/          # tracked trained artifact (CC BY 4.0 attribution)
   tests/
@@ -227,7 +227,7 @@ URL in a private window from goal to approval.
 
 ## Dataset, model pipeline and reproduction
 
-**Source:** Candidate B, Zenodo record
+**Source:** Fixed-age YouTube dataset, Zenodo record
 [14602718](https://zenodo.org/records/14602718), file `videos.pkl`
 (62,370,491 bytes, MD5 `c87a70e4ff0c437d58513f5e60830225`). Licence:
 **Creative Commons Attribution 4.0 International (CC BY 4.0)**, as recorded in
@@ -325,7 +325,7 @@ ZIP for names, titles, raw IDs and key patterns.
 
 ## Licence and attribution
 
-- **Candidate B:** Zenodo record 14602718, “YouTube Videos With View Count Time
+- **Fixed-age YouTube dataset:** Zenodo record 14602718, “YouTube Videos With View Count Time
   Series”, DOI `10.5281/zenodo.14602718`, **Creative Commons Attribution 4.0
   International (CC BY 4.0)**. Attribution to the dataset authors as listed on
   the Zenodo record. The committed pseudonymous catalog and trained model

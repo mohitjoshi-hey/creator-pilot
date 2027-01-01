@@ -18,7 +18,7 @@ language and never invents metrics.
 
 ## What the evidence supports
 
-- **Dataset feasibility:** Candidate B is suitable under an explicit
+- **Dataset feasibility:** The fixed-age YouTube dataset is suitable under an explicit
   approximation. The dataset gate passed with **367** test-period creators
   having ≥3 usable earlier videos (threshold 100), so no YouNiverse fallback
   was required. The current test pool is **2,622** creators.
@@ -64,7 +64,7 @@ language and never invents metrics.
 
 ## What the evidence does not support
 
-- **Verified day-7 performance:** Candidate B has no upload timestamp; the
+- **Verified day-7 performance:** The fixed-age YouTube dataset has no upload timestamp; the
   target is an approximate proxy (calendar delta 6 from first reading), not
   verified day-7 views.
 - **Consistent history advantage:** the blend was selected on only 9
