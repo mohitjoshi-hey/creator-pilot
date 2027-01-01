@@ -102,6 +102,13 @@ export function routeFromPath(pathname: string): RouteId {
   return PATH_ALIASES[normalizePath(pathname)] ?? 'overview'
 }
 
+export function landingRoute(pathname: string, hasCampaign: boolean): RouteId {
+  if (!hasCampaign && normalizePath(pathname) === '/') {
+    return 'planner'
+  }
+  return routeFromPath(pathname)
+}
+
 export function pathForRoute(route: RouteId): string {
   return ROUTE_PATHS[route]
 }
@@ -114,15 +121,15 @@ export function isCampaignRoute(route: RouteId): boolean {
   return routeMeta(route).campaignRequired
 }
 
-export function useAppRouter(): {
+export function useAppRouter(hasCampaign = true): {
   route: RouteId
   navigate: (route: RouteId, options?: { replace?: boolean }) => void
 } {
-  const [route, setRoute] = useState<RouteId>(() => routeFromPath(window.location.pathname))
+  const [pathname, setPathname] = useState(() => window.location.pathname)
 
   useEffect(() => {
     function handlePopState() {
-      setRoute(routeFromPath(window.location.pathname))
+      setPathname(window.location.pathname)
     }
     window.addEventListener('popstate', handlePopState)
     return () => window.removeEventListener('popstate', handlePopState)
@@ -137,9 +144,9 @@ export function useAppRouter(): {
         window.history.pushState({}, '', path)
       }
     }
-    setRoute(nextRoute)
+    setPathname(path)
     window.scrollTo(0, 0)
   }
 
-  return { route, navigate }
+  return { route: landingRoute(pathname, hasCampaign), navigate }
 }

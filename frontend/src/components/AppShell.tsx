@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react'
 import type { HealthOut } from '../types'
+import { conversationDockPadding } from '../lib/layout'
 import { ROUTES, pathForRoute, type RouteId } from '../lib/router'
 
 const NAV_ICONS: Record<RouteId, typeof LayoutDashboard> = {
@@ -236,7 +237,7 @@ export function AppShell({
           className="mx-auto w-full max-w-[1240px] flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8"
           style={
             hasConversation
-              ? { paddingBottom: Math.max(dockHeight + 24, 96) }
+              ? { paddingBottom: conversationDockPadding(dockHeight) }
               : undefined
           }
         >
