@@ -22,6 +22,7 @@ from app.core.config import (
     TOTAL_RANGE_NOTE,
     campaign_db_path,
 )
+from app.core.formatting import examples_phrase, format_inr
 from app.schemas.campaign import (
     AgentEffectOut,
     AgentReports,
@@ -95,10 +96,7 @@ DISAGREEMENT_RULE = (
 
 
 def _bounded_ids(ids: list[str]) -> str:
-    shown = ", ".join(ids[:MAX_EFFECT_EXAMPLES])
-    if len(ids) > MAX_EFFECT_EXAMPLES:
-        shown += f" (+{len(ids) - MAX_EFFECT_EXAMPLES} more)"
-    return shown
+    return examples_phrase(len(ids), ids[:MAX_EFFECT_EXAMPLES])
 
 
 def _build_agent_effects(
@@ -221,18 +219,14 @@ def _build_agent_effects(
         else:
             parts = [f"Without {label}:"]
             if added:
-                parts.append(
-                    f"would add {len(added)} creator(s) (examples: {_bounded_ids(added)})."
-                )
+                parts.append(f"would add {len(added)} creator(s); {_bounded_ids(added)}.")
             else:
                 parts.append("would add no creators.")
             if dropped:
-                parts.append(
-                    f"would drop {len(dropped)} creator(s) (examples: {_bounded_ids(dropped)})."
-                )
+                parts.append(f"would drop {len(dropped)} creator(s); {_bounded_ids(dropped)}.")
             else:
                 parts.append("would drop no creators.")
-            parts.append(f"SIMULATED spend moved: ₹{spend_shifted:,.0f}.")
+            parts.append(f"SIMULATED spend moved: {format_inr(spend_shifted)}.")
             summary = " ".join(parts)
         effects.append(
             AgentEffectOut(
@@ -538,7 +532,9 @@ class CampaignService:
     ) -> PlanRevision:
         plan_started = perf_counter()
         creators = list_creators()
+        predict_started = perf_counter()
         predictions = influencer_intel.predict_creators(self.predictor, creators)
+        predict_ms = (perf_counter() - predict_started) * 1000.0
         campaign_topics = [str(topic) for topic in parsed.campaign_topics if str(topic).strip()]
         campaign_topic_set = set(campaign_topics)
         topic_pool_counts = catalog_topic_counts(creators)
@@ -569,6 +565,7 @@ class CampaignService:
             )
         items_partial: list[dict[str, Any]] = []
         candidates: list[OptimizerCandidate] = []
+        score_started = perf_counter()
 
         for creator, prediction in zip(creators, predictions, strict=True):
             creator_id = creator["id"]
@@ -719,6 +716,7 @@ class CampaignService:
                 }
             )
 
+        score_ms = (perf_counter() - score_started) * 1000.0
         solve_started = perf_counter()
         result = solve_campaign(
             candidates,
@@ -731,6 +729,7 @@ class CampaignService:
         blocked_set = set(result.blocked_ids)
         max_share_blocked_set = set(result.blocked_by_max_share_ids)
         max_share_cap = parsed.budget_inr * parsed.max_budget_share_per_creator
+        explain_started = perf_counter()
 
         items: list[CreatorPlanItem] = []
         for entry in items_partial:
@@ -772,9 +771,9 @@ class CampaignService:
             elif creator_id in max_share_blocked_set:
                 status = "not_selected"
                 status_reason = (
-                    f"Not selected: SIMULATED price ₹{price:,.0f} exceeds the max budget share "
-                    f"assumption of {parsed.max_budget_share_per_creator:.0%} "
-                    f"(₹{max_share_cap:,.0f})."
+                    f"Not selected: SIMULATED price {format_inr(price)} exceeds the max budget "
+                    f"share assumption of {parsed.max_budget_share_per_creator:.0%} "
+                    f"({format_inr(max_share_cap)})."
                 )
                 if conflict.override_applied:
                     status_reason = (
@@ -937,8 +936,9 @@ class CampaignService:
             coverage_note += " " + " ".join(shortage_warnings)
 
         version = 1 if previous_revision is None else previous_revision.version + 1
+        explain_ms = (perf_counter() - explain_started) * 1000.0
         plan_time_ms = (perf_counter() - plan_started) * 1000.0
-        return PlanRevision(
+        revision = PlanRevision(
             revision_id=f"rev-{uuid4().hex[:8]}",
             version=version,
             created_at=datetime.now(UTC),
@@ -999,6 +999,16 @@ class CampaignService:
             ),
             agent_effects=agent_effects,
         )
+        logger.info(
+            "campaign_timing action=plan predict_ms=%.2f score_ms=%.2f solve_ms=%.2f "
+            "explain_ms=%.2f plan_ms=%.2f",
+            predict_ms,
+            score_ms,
+            solve_time_ms,
+            explain_ms,
+            plan_time_ms,
+        )
+        return revision
 
     def _revision_summaries(
         self, revisions: list[PlanRevision | RevisionSummary]
@@ -1103,22 +1113,33 @@ class CampaignService:
 
     def _follow_up_question(self, parsed: ParsedIntent) -> str | None:
         missing_budget = any("No budget found" in warning for warning in parsed.warnings)
-        if not missing_budget:
-            return None
-        return (
-            "No budget was stated, so this first plan uses ₹10,00,000 (SIMULATED planning "
-            "default). What budget should I use? A different budget changes the selected "
-            "creators."
-        )
+        if missing_budget:
+            return (
+                "No budget was stated, so this first plan uses ₹10,00,000 (SIMULATED planning "
+                "default). What budget should I use? A different budget changes the selected "
+                "creators."
+            )
+        if not parsed.campaign_topics:
+            return (
+                "No campaign topic matched, so this first plan considers all creators. Which "
+                "topic should the campaign focus on? For example: education, technology, "
+                "finance or fitness."
+            )
+        return None
 
     def create_campaign(self, sentence: str) -> CampaignOut:
+        started = perf_counter()
+        parse_started = perf_counter()
         parsed = intent_parser.parse_initial_sentence(sentence)
+        parse_ms = (perf_counter() - parse_started) * 1000.0
         self._validate_constraints(parsed)
+        build_started = perf_counter()
         revision = self._build_revision(
             parsed,
             previous_revision=None,
             change_summary="Initial plan generated from natural-language request.",
         )
+        build_ms = (perf_counter() - build_started) * 1000.0
         campaign_id = f"camp-{uuid4().hex[:10]}"
         record = {
             "campaign_id": campaign_id,
@@ -1130,7 +1151,20 @@ class CampaignService:
             "last_creator_id": None,
         }
         self._campaigns[campaign_id] = record
-        return self._campaign_out(record)
+        persist_started = perf_counter()
+        campaign = self._campaign_out(record)
+        persist_ms = (perf_counter() - persist_started) * 1000.0
+        logger.info(
+            "campaign_timing action=create parse_ms=%.2f build_ms=%.2f "
+            "solve_ms=%.2f plan_ms=%.2f persist_ms=%.2f total_ms=%.2f",
+            parse_ms,
+            build_ms,
+            revision.solve_time_ms,
+            revision.plan_time_ms,
+            persist_ms,
+            (perf_counter() - started) * 1000.0,
+        )
+        return campaign
 
     def get_campaign(self, campaign_id: str) -> CampaignOut:
         record = self._get_record(campaign_id)
@@ -1259,7 +1293,7 @@ class CampaignService:
         current = record["revisions"][-1]
         message = (
             f"What new budget should I use? The saved plan v{current.version} still uses "
-            f"₹{current.budget_inr:,.0f}; tell me the new amount in rupees, lakh or crore "
+            f"{format_inr(current.budget_inr)}; tell me the new amount in rupees, lakh or crore "
             "and I will re-optimise it."
         )
         return self._simple_answer(
@@ -1295,7 +1329,7 @@ class CampaignService:
         hypothetical_revision = self._build_revision(
             hypothetical_parsed,
             previous_revision=current,
-            change_summary=f"Hypothetical budget ₹{budget:,.0f} (not saved).",
+            change_summary=f"Hypothetical budget {format_inr(budget)} (not saved).",
         )
         context, fallback = assistant.build_hypothetical_context(
             current, hypothetical_revision, float(budget)
@@ -1382,8 +1416,8 @@ class CampaignService:
             f"I cannot measure trust. {note} The model predicts an approximate day-7 views proxy "
             "from public features, and Campaign Auditor flags are review signals only. I have not "
             f"changed the saved plan; revision v{current.version} still uses "
-            f"₹{current.budget_inr:,.0f}. You can ask about measurable signals such as predicted "
-            "reach or brand relevance."
+            f"{format_inr(current.budget_inr)}. You can ask about measurable signals such as "
+            "predicted reach or brand relevance."
         )
         return self._simple_answer(
             record, sentence, message, understanding_source=interpretation_source
@@ -1486,6 +1520,7 @@ class CampaignService:
         skip_llm_reply: bool = False,
         notice: str = "",
     ) -> CampaignOut:
+        commit_started = perf_counter()
         previous = record["revisions"][-1]
         previously_avoided = {
             item.creator_id
@@ -1517,15 +1552,17 @@ class CampaignService:
         if re.search(r"\b(?:approve|approval|confirm|finali[sz]e|sign\s*off)\b", sentence, re.I):
             if "cannot approve" in message.lower():
                 summary = (
-                    f"Revision v{revision.version} uses a ₹{revision.budget_inr:,.0f} budget with "
-                    f"₹{revision.allocated_inr:,.0f} {revision.pricing_label} allocation across "
+                    f"Revision v{revision.version} uses a {format_inr(revision.budget_inr)} budget "
+                    f"with {format_inr(revision.allocated_inr)} "
+                    f"{revision.pricing_label} allocation across "
                     f"{len(revision.selected_creator_ids)} selected creators and "
                     f"{revision.predicted_total_views:,.0f} predicted views."
                 )
             else:
                 summary = (
-                    f"Revision v{revision.version} uses a ₹{revision.budget_inr:,.0f} budget with "
-                    f"₹{revision.allocated_inr:,.0f} {revision.pricing_label} allocation across "
+                    f"Revision v{revision.version} uses a {format_inr(revision.budget_inr)} budget "
+                    f"with {format_inr(revision.allocated_inr)} "
+                    f"{revision.pricing_label} allocation across "
                     f"{len(revision.selected_creator_ids)} selected creators and "
                     f"{revision.predicted_total_views:,.0f} predicted views. "
                     "I have not approved this plan; chat messages cannot approve a plan. Click "
@@ -1543,7 +1580,18 @@ class CampaignService:
             changed=changes,
             fallback_notice=llm.fallback_notice(),
         )
-        return self._campaign_out(record)
+        persist_started = perf_counter()
+        campaign = self._campaign_out(record)
+        persist_ms = (perf_counter() - persist_started) * 1000.0
+        commit_ms = (perf_counter() - commit_started) * 1000.0
+        logger.info(
+            "campaign_timing action=change stage=commit reply_ms=%.2f persist_ms=%.2f "
+            "commit_ms=%.2f",
+            commit_ms - persist_ms,
+            persist_ms,
+            commit_ms,
+        )
+        return campaign
 
     def _no_change_message(
         self,
@@ -1582,6 +1630,7 @@ class CampaignService:
         notice: str = "",
     ) -> CampaignOut:
         source = "ai" if interpretation_source == "ai" else "fallback"
+        apply_started = perf_counter()
         try:
             parsed, changes = intent_parser.apply_refinement(
                 record["parsed"], sentence, interpretation, source if interpretation else None
@@ -1599,6 +1648,10 @@ class CampaignService:
                 message,
                 understanding_source=interpretation_source or "fallback",
             )
+        logger.info(
+            "campaign_timing action=change stage=apply apply_ms=%.2f",
+            (perf_counter() - apply_started) * 1000.0,
+        )
         previous = record["revisions"][-1]
         revision = self._build_revision(
             parsed,
@@ -1617,6 +1670,20 @@ class CampaignService:
         )
 
     def refine_campaign(self, campaign_id: str, sentence: str) -> CampaignOut:
+        started = perf_counter()
+        result = self._refine_campaign(campaign_id, sentence)
+        revision = result.current_revision
+        logger.info(
+            "campaign_timing action=change version=%s plan_ms=%.2f solve_ms=%.2f total_ms=%.2f",
+            revision.version,
+            revision.plan_time_ms,
+            revision.solve_time_ms,
+            (perf_counter() - started) * 1000.0,
+        )
+        return result
+
+    def _refine_campaign(self, campaign_id: str, sentence: str) -> CampaignOut:
+        interpret_started = perf_counter()
         record = self._get_record(campaign_id)
         if not record:
             raise KeyError(campaign_id)
@@ -1630,6 +1697,21 @@ class CampaignService:
                 cleaned, record["parsed"].brief
             )
         action = interpretation.action
+        if (
+            action in ("ask_question", "change_priorities")
+            and not record["parsed"].campaign_topics
+            and record.get("follow_up_question")
+        ):
+            labels = intent_parser.fixed_topic_labels_for_term(cleaned)
+            text_topics = intent_parser.topics_from_text(cleaned)
+            if labels or text_topics:
+                interpretation = MessageInterpretation(action="update_brief", topics=[cleaned])
+                interpretation_source = "fallback"
+                action = interpretation.action
+        logger.info(
+            "campaign_timing action=change stage=interpret interpret_ms=%.2f",
+            (perf_counter() - interpret_started) * 1000.0,
+        )
         if action in ("approval_mention", "not_ready_to_approve"):
             return self._approval_message(
                 record,
@@ -1776,7 +1858,7 @@ class CampaignService:
         record["approval_message"] = (
             f"Approved revision v{current.version} "
             f"({len(current.selected_creator_ids)} creators, "
-            f"₹{current.allocated_inr:,.0f} simulated spend)."
+            f"{format_inr(current.allocated_inr)} simulated spend)."
         )
         self._save_record(record)
         return CampaignApproveResponse(

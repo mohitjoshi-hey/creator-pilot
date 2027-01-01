@@ -3,6 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.core.formatting import format_inr
 from app.schemas.campaign import MessageInterpretation
 from app.services import intent_parser, llm
 from app.services.campaign_service import CampaignService
@@ -43,7 +44,7 @@ def test_chat_approval_mention_never_approves_and_shows_summary():
     assert "Approve plan" in message
     assert "chat messages cannot approve" in message.lower()
     assert "Revision v1" in message
-    assert "₹1,000,000" in message
+    assert "₹10,00,000" in message
     assert "selected creators" in message
 
     approved = service.approve_campaign(campaign_id)
@@ -239,9 +240,9 @@ def test_what_if_budget_answers_without_changing_saved_plan():
     assert reply.assistant_response.changed == []
     message = reply.assistant_response.message
     assert "Hypothetical" in message
-    assert "₹600,000" in message
+    assert "₹6,00,000" in message
     assert "unchanged" in message
-    assert "₹1,000,000" in message
+    assert "₹10,00,000" in message
 
 
 def test_trust_cannot_be_measured_and_plan_change_not_claimed():
@@ -293,7 +294,7 @@ def test_before_approve_budget_cut_changes_budget_but_never_approves():
     assert reply.assistant_response.approved is False
     assert any("Budget" in change for change in reply.assistant_response.changed)
     message = reply.assistant_response.message
-    assert "₹600,000" in message
+    assert "₹6,00,000" in message
     assert "Approve plan" in message
     assert "not approved" in message.lower() or "cannot approve" in message.lower()
 
@@ -306,14 +307,14 @@ def test_relative_budget_changes_do_arithmetic_with_fallback():
     assert reduced.current_revision.budget_inr == 800_000
     assert reduced.assistant_response.route == "change_plan"
     assert any(
-        "Budget decreased by ₹200,000" in change for change in reduced.assistant_response.changed
+        "Budget decreased by ₹2,00,000" in change for change in reduced.assistant_response.changed
     )
 
     increased = service.refine_campaign(campaign_id, "Increase the budget by 1 lakh")
     assert increased.current_revision.version == 3
     assert increased.current_revision.budget_inr == 900_000
     assert any(
-        "Budget increased by ₹100,000" in change for change in increased.assistant_response.changed
+        "Budget increased by ₹1,00,000" in change for change in increased.assistant_response.changed
     )
 
     added = service.refine_campaign(campaign_id, "Add 50,000 to the budget")
@@ -340,7 +341,7 @@ def test_relative_budget_delta_from_gemini_is_applied_by_python(monkeypatch):
     assert reply.current_revision.budget_inr == 1_250_000
     assert reply.parsed.brief_source == "ai"
     assert any(
-        "Budget increased by ₹250,000" in change for change in reply.assistant_response.changed
+        "Budget increased by ₹2,50,000" in change for change in reply.assistant_response.changed
     )
 
 
@@ -358,7 +359,7 @@ def test_relative_budget_phrase_uses_python_arithmetic_even_if_gemini_returns_to
     reply = service.refine_campaign(campaign_id, "Reduce the budget by 2 lakh")
     assert reply.current_revision.version == 2
     assert reply.current_revision.budget_inr == 800_000
-    assert "₹111,111" not in reply.assistant_response.message
+    assert "₹1,11,111" not in reply.assistant_response.message
 
 
 @pytest.mark.parametrize(
@@ -452,7 +453,8 @@ def test_budget_usage_question_answers_instead_of_raising():
     message = reply.assistant_response.message
     revision = reply.current_revision
     assert (
-        f"uses ₹{revision.allocated_inr:,.0f} of its ₹{revision.budget_inr:,.0f} budget" in message
+        f"uses {format_inr(revision.allocated_inr)} of its {format_inr(revision.budget_inr)} budget"
+        in message
     )
     assert "unallocated" in message
     assert "SIMULATED" in message
@@ -550,6 +552,6 @@ def test_why_this_creator_names_id_and_numbers():
     message = reply.assistant_response.message
     assert item.creator_id in message
     assert f"{item.predicted_views:,.0f}" in message
-    assert f"₹{item.allocation_inr:,.0f}" in message
+    assert format_inr(item.allocation_inr) in message
     assert f"{item.lower_views:,.0f}" in message
     assert f"{item.upper_views:,.0f}" in message

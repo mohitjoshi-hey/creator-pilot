@@ -8,6 +8,7 @@ from functools import cache
 from typing import Literal
 
 from app.core.config import AS_OF_DATE, DEMO_BUDGET_INR
+from app.core.formatting import format_inr
 from app.schemas.campaign import CampaignBrief, MessageInterpretation, ParsedIntent
 from app.services import llm
 from app.services.catalog import list_creators
@@ -1794,13 +1795,15 @@ def apply_refinement(
         updated.budget_inr = round(new_budget, 2)
         updated.brief.budget_inr = updated.budget_inr
         direction = "increased" if delta >= 0 else "decreased"
-        changes.append(f"Budget {direction} by ₹{abs(delta):,.0f} to ₹{updated.budget_inr:,.0f}.")
+        changes.append(
+            f"Budget {direction} by {format_inr(abs(delta))} to {format_inr(updated.budget_inr)}."
+        )
     elif interpretation.budget_inr is not None:
         if interpretation.budget_inr <= 0:
             raise ValueError("Budget must be greater than zero.")
         updated.budget_inr = float(interpretation.budget_inr)
         updated.brief.budget_inr = float(interpretation.budget_inr)
-        changes.append(f"Budget set to ₹{updated.budget_inr:,.0f}.")
+        changes.append(f"Budget set to {format_inr(updated.budget_inr)}.")
 
     if interpretation.max_budget_share_per_creator is not None:
         share = float(interpretation.max_budget_share_per_creator)

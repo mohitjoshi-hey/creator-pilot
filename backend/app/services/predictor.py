@@ -195,7 +195,8 @@ class TrainedPredictor(Predictor):
             target_label=APPROXIMATE_TARGET_LABEL,
             feature_explanations=contributions,
             caveats=[
-                "Trained on Candidate B with an APPROXIMATE day-7 proxy, not verified day-7 views.",
+                "Trained on the fixed-age YouTube dataset with an APPROXIMATE day-7 proxy, "
+                "not verified day-7 views.",
                 "Subscriber counts were captured after upload, not at a historical "
                 "as-of-upload snapshot.",
                 (
