@@ -11,7 +11,10 @@ import {
 test('request timeout and wake notice constants match deployment settings', () => {
   assert.equal(REQUEST_TIMEOUT_MS, 90_000)
   assert.equal(SLOW_REQUEST_MS, 5_000)
-  assert.equal(WAKE_MESSAGE, 'Waking up the server. This can take a minute.')
+  assert.equal(
+    WAKE_MESSAGE,
+    'This is taking longer than usual. The server may be waking up.',
+  )
 })
 
 test('slow notice appears after the threshold and clears when requests finish', async () => {

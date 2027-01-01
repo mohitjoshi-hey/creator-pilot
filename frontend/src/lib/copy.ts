@@ -82,6 +82,12 @@ export function agentInputLabel(agent: string): string {
   return labels[agent] ?? agent.replaceAll('_', ' ')
 }
 
+export function agentAffectsPhrase(agent: string): string {
+  const label = agentInputLabel(agent)
+  const verb = agent === 'campaign_auditor' ? 'affects' : 'affect'
+  return `${label} ${verb} this pick`
+}
+
 export function selectionStatusLabel(status: string): string {
   const labels: Record<string, string> = {
     selected: 'Recommended',

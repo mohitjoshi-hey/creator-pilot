@@ -9,7 +9,6 @@ import {
 } from './api'
 import { AppShell } from './components/AppShell'
 import { CampaignRequired } from './components/CampaignRequired'
-import { ConversationPanel } from './components/ConversationPanel'
 import { Alert, LoadingState } from './components/ui'
 import type { CampaignOut, HealthOut } from './types'
 import { useAppRouter, type RouteId } from './lib/router'
@@ -62,10 +61,26 @@ function extractErrorMessage(err: unknown): string {
   return 'Request failed. Check that the backend is running and try again.'
 }
 
+function summarizeCreatorChange(campaign: CampaignOut): string {
+  const response = campaign.assistant_response
+  const revision = `Plan updated to revision v${campaign.current_revision.version}.`
+  if (response && response.changed.length > 0) {
+    return `${response.changed.join(' ')} ${revision}`
+  }
+  if (response?.message) {
+    const firstSentence = response.message.split('. ')[0]?.trim()
+    if (firstSentence) {
+      return `${firstSentence.replace(/\.$/, '')}. ${revision}`
+    }
+  }
+  return revision
+}
+
 export default function App() {
   const [sentence, setSentence] = useState(DEMO_SENTENCE)
   const [refinement, setRefinement] = useState('')
   const [campaign, setCampaign] = useState<CampaignOut | null>(null)
+  const [creatorsNotice, setCreatorsNotice] = useState<string | null>(null)
   const { route, navigate } = useAppRouter(Boolean(campaign))
   const [health, setHealth] = useState<HealthOut | null>(null)
   const [restoring, setRestoring] = useState(() => readStoredCampaignId() !== null)
@@ -141,6 +156,7 @@ export default function App() {
 
   function handleNavigate(nextRoute: RouteId) {
     setError(null)
+    setCreatorsNotice(null)
     navigate(nextRoute)
   }
 
@@ -152,6 +168,7 @@ export default function App() {
         storeCampaignId(result.campaign_id)
         setSentence(result.parsed.original_sentence || sentence)
         setRefinement('')
+        setCreatorsNotice(null)
         setExpiredNotice(null)
         navigate('planner')
       },
@@ -170,10 +187,24 @@ export default function App() {
     )
   }
 
+  function handleCreatorChange(text: string) {
+    if (!campaign || !text.trim()) return
+    setCreatorsNotice(null)
+    run(
+      () => refineCampaign(campaign.campaign_id, text),
+      (result) => {
+        setCampaign(result)
+        setCreatorsNotice(summarizeCreatorChange(result))
+      },
+      text,
+    )
+  }
+
   async function handleApprove() {
     if (!campaign) return
     setLoading(true)
     setError(null)
+    setCreatorsNotice(null)
     try {
       const result = await approveCampaign(campaign.campaign_id)
       setCampaign((current) => {
@@ -199,9 +230,13 @@ export default function App() {
 
   function handleOverrideConflict(creatorId: string) {
     if (!campaign) return
+    setCreatorsNotice(null)
     run(
       () => overrideConflictCap(campaign.campaign_id, creatorId, true),
-      (result) => setCampaign(result),
+      (result) => {
+        setCampaign(result)
+        setCreatorsNotice(summarizeCreatorChange(result))
+      },
       `Override ${creatorId}.`,
     )
   }
@@ -210,7 +245,7 @@ export default function App() {
   if (restoring) {
     content = <LoadingState label="Loading your campaign…" />
   } else if (route === 'methodology') {
-    content = <MethodologyPage campaign={campaign} health={health} />
+    content = <MethodologyPage campaign={campaign} health={health} onNavigate={handleNavigate} />
   } else if (route === 'planner') {
     content = (
       <PlannerPage
@@ -219,6 +254,8 @@ export default function App() {
         sentence={sentence}
         onSentenceChange={setSentence}
         onGenerate={handleGenerate}
+        refinement={refinement}
+        onRefinementChange={setRefinement}
         onRefine={handleRefine}
         loading={loading}
         error={error}
@@ -241,11 +278,14 @@ export default function App() {
     content = (
       <CreatorsPage
         campaign={campaign}
-        onExclude={(id) => handleRefine(`Exclude ${id}.`)}
-        onInclude={(id) => handleRefine(`Include ${id}.`)}
+        onExclude={(id) => handleCreatorChange(`Exclude ${id}.`)}
+        onInclude={(id) => handleCreatorChange(`Include ${id}.`)}
         onOverrideConflict={handleOverrideConflict}
         busy={loading}
         pendingAction={pendingAction}
+        error={error}
+        notice={creatorsNotice}
+        onDismissNotice={() => setCreatorsNotice(null)}
         onNavigate={handleNavigate}
       />
     )
@@ -264,24 +304,8 @@ export default function App() {
     )
   }
 
-  const conversation = campaign ? (
-    <ConversationPanel
-      campaign={campaign}
-      refinement={refinement}
-      onRefinementChange={setRefinement}
-      onRefine={handleRefine}
-      loading={loading}
-      error={error}
-    />
-  ) : null
-
   return (
-    <AppShell
-      health={health}
-      activeRoute={route}
-      onNavigate={handleNavigate}
-      conversation={conversation}
-    >
+    <AppShell health={health} activeRoute={route} onNavigate={handleNavigate}>
       {serverSlow && (
         <Alert tone="info" className="mb-5">
           {WAKE_MESSAGE}

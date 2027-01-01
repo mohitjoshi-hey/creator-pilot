@@ -1,6 +1,7 @@
 import { ArrowRight } from 'lucide-react'
 import type { CampaignOut } from '../types'
 import type { RouteId } from '../lib/router'
+import { ChangePlanLink } from '../components/ChangePlanLink'
 import { PageHeader } from '../components/PageHeader'
 import { OverviewContent } from '../components/OverviewTab'
 import { RecommendationSummary } from '../components/RecommendationSummary'
@@ -70,15 +71,7 @@ export function OverviewPage({
       <PageHeader
         title="Overview"
         description="A snapshot of your current campaign plan and what needs attention."
-        actions={
-          <Button size="sm" variant="secondary" onClick={() => onNavigate('planner')}>
-            Open Campaign Planner
-          </Button>
-        }
-      />
-      <OverviewContent
-        campaign={campaign}
-        onOpenCreators={() => onNavigate('creators')}
+        actions={<ChangePlanLink onNavigate={onNavigate} />}
       />
       <RecommendationSummary
         campaign={campaign}
@@ -88,6 +81,10 @@ export function OverviewPage({
         onApprove={onApprove}
         loading={loading}
         error={error}
+      />
+      <OverviewContent
+        campaign={campaign}
+        onOpenCreators={() => onNavigate('creators')}
       />
     </div>
   )

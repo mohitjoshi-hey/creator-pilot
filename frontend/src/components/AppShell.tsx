@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import {
   BookOpen,
   ChartNoAxesCombined,
@@ -10,7 +10,6 @@ import {
   X,
 } from 'lucide-react'
 import type { HealthOut } from '../types'
-import { conversationDockPadding } from '../lib/layout'
 import { ROUTES, pathForRoute, type RouteId } from '../lib/router'
 
 const NAV_ICONS: Record<RouteId, typeof LayoutDashboard> = {
@@ -135,36 +134,13 @@ export function AppShell({
   activeRoute,
   onNavigate,
   children,
-  conversation,
 }: {
   health: HealthOut | null
   activeRoute: RouteId
   onNavigate: (route: RouteId) => void
   children: ReactNode
-  conversation?: ReactNode
 }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
-  const [dockHeight, setDockHeight] = useState(0)
-  const dockRef = useRef<HTMLDivElement | null>(null)
-  const hasConversation = Boolean(conversation)
-
-  useEffect(() => {
-    const element = dockRef.current
-    if (!hasConversation || !element) {
-      setDockHeight(0)
-      return
-    }
-    const update = () => setDockHeight(element.getBoundingClientRect().height)
-    update()
-    const observer =
-      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null
-    observer?.observe(element)
-    window.addEventListener('resize', update)
-    return () => {
-      observer?.disconnect()
-      window.removeEventListener('resize', update)
-    }
-  }, [hasConversation])
 
   function handleMobileNavigate(route: RouteId) {
     setMobileMenuOpen(false)
@@ -233,24 +209,9 @@ export function AppShell({
           )}
         </header>
 
-        <main
-          className="mx-auto w-full max-w-[1240px] flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8"
-          style={
-            hasConversation
-              ? { paddingBottom: conversationDockPadding(dockHeight) }
-              : undefined
-          }
-        >
+        <main className="mx-auto w-full max-w-[1240px] flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
           {children}
         </main>
-        {conversation && (
-          <div
-            ref={dockRef}
-            className="fixed inset-x-0 bottom-0 z-40 lg:left-[240px]"
-          >
-            {conversation}
-          </div>
-        )}
       </div>
     </div>
   )

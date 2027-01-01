@@ -1,6 +1,6 @@
 export const REQUEST_TIMEOUT_MS = 90_000
 export const SLOW_REQUEST_MS = 5_000
-export const WAKE_MESSAGE = 'Waking up the server. This can take a minute.'
+export const WAKE_MESSAGE = 'This is taking longer than usual. The server may be waking up.'
 
 export interface RequestTracker {
   subscribe: (listener: () => void) => () => void

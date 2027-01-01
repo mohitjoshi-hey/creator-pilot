@@ -25,6 +25,13 @@ export function BriefSummary({ campaign }: { campaign: CampaignOut }) {
   const brief = campaign.parsed.brief
   const constraints = revision.constraints
   const goLiveStated = Boolean(brief.go_live_date)
+  const topicTags = Array.from(
+    new Set(
+      [...brief.topics, ...constraints.campaign_topics]
+        .map((topic) => topic.trim())
+        .filter(Boolean),
+    ),
+  )
 
   return (
     <div>
@@ -49,37 +56,26 @@ export function BriefSummary({ campaign }: { campaign: CampaignOut }) {
           {campaign.as_of_date} data
         </Field>
 
-        <Field label="Focus topics" className="sm:col-span-2 lg:col-span-3">
+        <Field label="Topics" className="sm:col-span-2 lg:col-span-3">
           <div className="flex flex-wrap gap-1.5">
-            {brief.topics.length > 0 ? (
-              brief.topics.map((topic) => (
+            {topicTags.length > 0 ? (
+              topicTags.map((topic) => (
                 <StatusTag key={topic} tone="accent">
                   {topic}
                 </StatusTag>
               ))
             ) : (
-              <span className="text-slate-500">No specific topics mapped</span>
+              <span className="text-slate-500">No specific topics matched</span>
             )}
           </div>
-        </Field>
-
-        <Field label="Campaign relevance filter" className="sm:col-span-2 lg:col-span-3">
-          {constraints.campaign_topics.length > 0 ? (
-            <div className="flex flex-wrap gap-1.5">
-              {constraints.campaign_topics.map((topic) => (
-                <StatusTag key={topic} tone="accent">
-                  {topic}
-                </StatusTag>
-              ))}
-            </div>
-          ) : (
-            <span className="text-slate-600">
-              {plainLanguage(
-                revision.relevance_filter_note ||
-                  'No topic matched, so no relevance filter was applied. All creators were considered for relevance.',
-              )}
-            </span>
-          )}
+          <p className="mt-2 text-xs leading-5 text-slate-500">
+            {constraints.campaign_topics.length > 0
+              ? `Creator relevance filter applied using: ${constraints.campaign_topics.join(', ')}.`
+              : plainLanguage(
+                  revision.relevance_filter_note ||
+                    'No topic matched, so no relevance filter was applied. All creators were considered for relevance.',
+                )}
+          </p>
         </Field>
 
         <Field label="Priorities">

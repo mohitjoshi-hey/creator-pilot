@@ -24,11 +24,63 @@ test('chart-heavy insights page is loaded lazily behind Suspense', () => {
   assert.doesNotMatch(app, /^import \{ InsightsPage \}/m)
 })
 
-test('conversation panel starts collapsed on narrow screens and keeps new errors visible', () => {
+test('conversation panel lives in the planner and keeps errors visible without a global dock', () => {
   const panel = source('src/components/ConversationPanel.tsx')
-  assert.match(panel, /shouldStartConversationCollapsed/)
+  assert.match(panel, /Change this plan/)
   assert.match(panel, /\{error && \(/)
-  assert.doesNotMatch(panel, /!collapsed && \(hasReply \|\| error\)/)
+  assert.doesNotMatch(panel, /shouldStartConversationCollapsed/)
+  const app = source('src/App.tsx')
+  assert.doesNotMatch(app, /ConversationPanel/)
   const shell = source('src/components/AppShell.tsx')
-  assert.match(shell, /conversationDockPadding\(dockHeight\)/)
+  assert.doesNotMatch(shell, /conversationDockPadding/)
+})
+
+test('the planner keeps the brief-only view without a plan and hides the brief form behind New campaign with a plan', () => {
+  const planner = source('src/pages/PlannerPage.tsx')
+  assert.match(planner, /if \(!campaign\) \{/)
+  assert.match(planner, /<BriefForm[\s\S]*?hasCampaign=\{false\}/)
+  assert.match(planner, /Show details/)
+  assert.match(planner, /New campaign/)
+  assert.match(planner, /Cancel/)
+  assert.match(planner, /Replace current plan/)
+  assert.match(planner, /hasCampaign/)
+  assert.match(planner, /What I understood/)
+  assert.match(planner, /<ConversationPanel/)
+  assert.doesNotMatch(planner, /What I understood[\s\S]*What I understood/)
+})
+
+test('other pages show a single Change plan link and keep plan actions available', () => {
+  for (const page of [
+    'src/pages/OverviewPage.tsx',
+    'src/pages/CreatorsPage.tsx',
+    'src/pages/InsightsPage.tsx',
+    'src/pages/HistoryPage.tsx',
+    'src/pages/MethodologyPage.tsx',
+  ]) {
+    const text = source(page)
+    assert.match(text, /<ChangePlanLink/)
+    assert.doesNotMatch(text, /<ConversationPanel/)
+  }
+  const credentials = source('src/components/ChangePlanLink.tsx')
+  assert.match(credentials, /Change plan/)
+})
+
+test('creator actions show a confirmation on the same page', () => {
+  const page = source('src/pages/CreatorsPage.tsx')
+  assert.match(page, /notice &&/)
+  assert.match(page, /Plan updated/)
+  assert.match(page, /error &&/)
+})
+
+test('brief summary shows one consolidated Topics field', () => {
+  const brief = source('src/components/BriefSummary.tsx')
+  assert.equal((brief.match(/label="Topics"/g) ?? []).length, 1)
+  assert.doesNotMatch(brief, /label="(Campaign topics|Brief topics)"/)
+})
+
+test('creator action tags use the agreed grammar helper', () => {
+  const creators = source('src/components/CreatorsTab.tsx')
+  assert.match(creators, /agentAffectsPhrase\(effect\.agent\)/)
+  assert.match(creators, /Quality review/)
+  assert.doesNotMatch(creators, /Performance estimates affects this pick/)
 })

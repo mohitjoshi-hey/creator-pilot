@@ -171,7 +171,7 @@ export function HistoryTab({ campaign }: { campaign: CampaignOut }) {
                         <span className="text-right text-xs text-slate-500">
                           {String(item.category_name)} ·{' '}
                           <span className="tabular-nums">
-                            {formatInr(Number(item.allocation_inr))} (SIMULATED)
+                            {formatInr(Number(item.allocation_inr))}
                           </span>
                         </span>
                       </li>
@@ -206,7 +206,7 @@ export function HistoryTab({ campaign }: { campaign: CampaignOut }) {
                         <span className="text-right text-xs text-slate-500">
                           {String(item.category_name)} ·{' '}
                           <span className="tabular-nums">
-                            {formatInr(Number(item.allocation_inr))} (SIMULATED)
+                            {formatInr(Number(item.allocation_inr))}
                           </span>
                         </span>
                       </li>
@@ -324,7 +324,7 @@ export function HistoryTab({ campaign }: { campaign: CampaignOut }) {
                       {formatInr(item.budget_inr)}
                     </td>
                     <td className="px-4 py-3 tabular-nums text-slate-700">
-                      {formatInr(item.allocated_inr)} (SIMULATED)
+                      {formatInr(item.allocated_inr)}
                     </td>
                     <td className="px-4 py-3 tabular-nums text-slate-700">
                       {item.selected_creator_ids.length}

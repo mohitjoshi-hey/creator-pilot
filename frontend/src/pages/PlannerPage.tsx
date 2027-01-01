@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowRight, CheckCircle2, ListChecks, SlidersHorizontal } from 'lucide-react'
+import { ArrowRight, SlidersHorizontal } from 'lucide-react'
 import { formatInr, formatViews } from '../api'
 import type { CampaignOut, HealthOut } from '../types'
 import type { RouteId } from '../lib/router'
@@ -11,9 +11,10 @@ import {
   plainLanguage,
 } from '../lib/copy'
 import { BriefSummary } from '../components/BriefSummary'
+import { ConversationPanel } from '../components/ConversationPanel'
 import { BriefForm } from '../components/PlannerWorkspace'
 import { PageHeader } from '../components/PageHeader'
-import { Button, Panel, SectionHeading, StatusTag, inputClass } from '../components/ui'
+import { Alert, Button, Panel, SectionHeading, StatusTag, inputClass } from '../components/ui'
 
 function AssumptionsPanel({
   campaign,
@@ -149,6 +150,8 @@ export function PlannerPage({
   sentence,
   onSentenceChange,
   onGenerate,
+  refinement,
+  onRefinementChange,
   onRefine,
   loading,
   error,
@@ -159,6 +162,8 @@ export function PlannerPage({
   sentence: string
   onSentenceChange: (value: string) => void
   onGenerate: () => void
+  refinement: string
+  onRefinementChange: (value: string) => void
   onRefine: (text: string) => void
   loading: boolean
   error: string | null
@@ -171,9 +176,9 @@ export function PlannerPage({
       <div className="cp-fade-in">
         <PageHeader
           title="Campaign Planner"
-          description="Describe the campaign in one sentence, then review and refine a budgeted creator plan."
+          description="Describe the campaign in one sentence to generate a budgeted creator plan."
         />
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,1.55fr)_minmax(280px,0.75fr)]">
+        <div className="max-w-5xl">
           <BriefForm
             sentence={sentence}
             onSentenceChange={onSentenceChange}
@@ -182,56 +187,6 @@ export function PlannerPage({
             error={error}
             hasCampaign={false}
           />
-
-          <div className="space-y-5">
-            <Panel className="p-5">
-              <SectionHeading
-                icon={<ListChecks className="h-4 w-4" aria-hidden="true" />}
-                title="What happens next"
-              />
-              <ol className="mt-4 space-y-4 text-sm">
-                {[
-                  {
-                    title: 'Review interpreted requirements',
-                    body: 'We turn your brief into structured budget, topic and creator constraints for you to check.',
-                  },
-                  {
-                    title: 'Review the first plan',
-                    body: 'See selected creators, budget allocation and estimated performance in one place.',
-                  },
-                  {
-                    title: 'Refine and approve',
-                    body: 'Change budget or priorities in plain language, compare revisions and approve the plan.',
-                  },
-                ].map((step, index) => (
-                  <li key={step.title} className="flex gap-3">
-                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs font-semibold text-slate-600">
-                      {index + 1}
-                    </span>
-                    <div>
-                      <div className="font-medium text-slate-900">{step.title}</div>
-                      <p className="mt-0.5 text-xs leading-5 text-slate-500">{step.body}</p>
-                    </div>
-                  </li>
-                ))}
-              </ol>
-            </Panel>
-
-            <Panel className="p-5">
-              <SectionHeading
-                icon={<CheckCircle2 className="h-4 w-4" aria-hidden="true" />}
-                title="Good to know"
-              />
-              <ul className="mt-3 list-disc space-y-2 pl-4 text-xs leading-5 text-slate-500">
-                <li>{ESTIMATE_DISCLOSURE}</li>
-                <li>{PRICING_DISCLOSURE}</li>
-                <li>
-                  Data as of {health?.as_of_date ?? '2024-12-10'}. Review flags are human review
-                  prompts, not fraud accusations.
-                </li>
-              </ul>
-            </Panel>
-          </div>
         </div>
       </div>
     )
@@ -245,25 +200,32 @@ export function PlannerPage({
     revision.budget_inr > 0
       ? Math.min(100, Math.max(0, (revision.allocated_inr / revision.budget_inr) * 100))
       : 0
+  const healthAsOf = health?.as_of_date ?? campaign.as_of_date
 
   return (
     <div className="cp-fade-in">
       <PageHeader
         title="Campaign Planner"
-        description="Describe the brief, check what I understood and adjust assumptions. Review and approve the plan in Overview."
+        description="Check the current plan and what I understood, then change it below. Review and approve in Overview."
         actions={
-          <Button
-            size="sm"
-            variant={showBriefForm ? 'secondary' : 'primary'}
-            onClick={() => setShowBriefForm((open) => !open)}
-          >
-            {showBriefForm ? 'Close brief form' : 'Start a new plan'}
-          </Button>
+          showBriefForm ? (
+            <Button size="sm" variant="secondary" onClick={() => setShowBriefForm(false)}>
+              Cancel
+            </Button>
+          ) : (
+            <Button size="sm" variant="primary" onClick={() => setShowBriefForm(true)}>
+              New campaign
+            </Button>
+          )
         }
       />
 
       {showBriefForm && (
-        <div className="mb-5">
+        <div className="mb-5 space-y-3">
+          <Alert tone="warning" title="Replace current plan">
+            Generating a new campaign replaces the current plan across Overview, Creators, Insights
+            and History. Your current plan stays available until the new one is ready.
+          </Alert>
           <BriefForm
             sentence={sentence}
             onSentenceChange={onSentenceChange}
@@ -303,8 +265,8 @@ export function PlannerPage({
 
         <p className="mt-4 text-sm leading-6 text-slate-700">
           {selected.length} selected creator{selected.length === 1 ? '' : 's'} ·{' '}
-          {formatInr(revision.budget_inr)} budget · {formatInr(revision.allocated_inr)} SIMULATED
-          planned spend ({allocatedShare.toFixed(1)}% used; {formatInr(revision.remaining_inr)}{' '}
+          {formatInr(revision.budget_inr)} budget · {formatInr(revision.allocated_inr)} planned
+          spend ({allocatedShare.toFixed(1)}% used; {formatInr(revision.remaining_inr)}{' '}
           unallocated) ·{' '}
           <span className="font-medium tabular-nums text-slate-950">
             {formatViews(revision.predicted_total_views)}
@@ -314,16 +276,21 @@ export function PlannerPage({
           selected creators have enough history (≥3 earlier outcomes).
         </p>
 
-        <p className="mt-3 text-xs leading-5 text-slate-500">
-          {estimateMethodNote(campaign.predictor_mode, revision.prediction_label)}{' '}
-          {ESTIMATE_DISCLOSURE} {PRICING_DISCLOSURE}
-        </p>
+        <details className="mt-3 rounded-md border border-slate-200 bg-slate-50 px-4 py-3">
+          <summary className="cursor-pointer text-xs font-medium text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/50">
+            Show details
+          </summary>
+          <p className="mt-2 text-xs leading-5 text-slate-500">
+            {estimateMethodNote(campaign.predictor_mode, revision.prediction_label)}{' '}
+            {ESTIMATE_DISCLOSURE} {PRICING_DISCLOSURE}
+          </p>
+        </details>
       </Panel>
 
       <Panel className="mb-5 p-5">
         <SectionHeading
           title="What I understood"
-          description="Check what I understood from the brief. Edit any of this in plain language using the message box."
+          description="Check what I understood from the brief. Use Change this plan to edit it."
           actions={
             <StatusTag tone={campaign.parsed.brief_source === 'ai' ? 'accent' : 'neutral'}>
               {campaign.parsed.brief_source === 'ai'
@@ -337,12 +304,25 @@ export function PlannerPage({
         </div>
       </Panel>
 
+      <ConversationPanel
+        campaign={campaign}
+        refinement={refinement}
+        onRefinementChange={onRefinementChange}
+        onRefine={onRefine}
+        loading={loading}
+        error={error}
+      />
+
       <AssumptionsPanel
         key={revision.revision_id}
         campaign={campaign}
         onRefine={onRefine}
         refining={loading}
       />
+
+      <p className="text-xs leading-5 text-slate-500">
+        Data as of {healthAsOf}. Review flags are human review prompts, not fraud accusations.
+      </p>
     </div>
   )
 }

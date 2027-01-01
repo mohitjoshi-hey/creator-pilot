@@ -134,12 +134,9 @@ export function InsightsContent({
                 title="Performance estimate"
                 description={`${estimateMethodNote(campaign.predictor_mode, revision.prediction_label)} ${ESTIMATE_DISCLOSURE}`}
                 actions={
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <StatusTag tone={dummy ? 'danger' : 'accent'}>
-                      {estimateTitle(campaign.predictor_mode, revision.prediction_label)}
-                    </StatusTag>
-                    <StatusTag tone="accent">APPROXIMATE DAY-7 PROXY</StatusTag>
-                  </div>
+                  <StatusTag tone={dummy ? 'danger' : 'accent'}>
+                    {estimateTitle(campaign.predictor_mode, revision.prediction_label)}
+                  </StatusTag>
                 }
               />
               <dl className="mt-4 grid grid-cols-2 gap-4 border-t border-slate-100 pt-4 text-sm lg:grid-cols-4">
@@ -166,31 +163,39 @@ export function InsightsContent({
                 </div>
               </dl>
 
-              {caveats.length > 0 && (
-                <div className="mt-5 rounded-md border border-amber-200 bg-amber-50 px-4 py-3">
-                  <div className="text-xs font-medium text-amber-900">Limitations to keep in mind</div>
-                  <ul className="mt-2 list-disc space-y-1 pl-4 text-xs leading-5 text-amber-950">
-                    {caveats.map((caveat) => (
-                      <li key={caveat}>{plainLanguage(caveat)}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              {featureNotes.length > 0 && (
+              {(caveats.length > 0 || featureNotes.length > 0) && (
                 <details className="mt-4 rounded-md border border-slate-200 bg-slate-50 px-4 py-3 text-sm">
-                  <summary className="cursor-pointer text-xs font-medium text-slate-600">
-                    How the estimate is calculated
+                  <summary className="cursor-pointer text-xs font-medium text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/50">
+                    Show details
                   </summary>
-                  <ul className="mt-2 list-disc space-y-1 pl-4 text-xs leading-5 text-slate-600">
-                    {featureNotes.map((note) => (
-                      <li key={note}>{plainLanguage(note)}</li>
-                    ))}
-                    <li>
-                      Emerging-creator review signal: {asString(intel.rising_creator_rule)} Selected
-                      creators marked: {asNumber(intel.selected_rising_creators)}.
-                    </li>
-                  </ul>
+                  {caveats.length > 0 && (
+                    <div className="mt-3">
+                      <div className="text-xs font-medium text-amber-900">
+                        Limitations to keep in mind
+                      </div>
+                      <ul className="mt-2 list-disc space-y-1 pl-4 text-xs leading-5 text-amber-950">
+                        {caveats.map((caveat) => (
+                          <li key={caveat}>{plainLanguage(caveat)}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {featureNotes.length > 0 && (
+                    <div className="mt-3 border-t border-slate-200 pt-3">
+                      <div className="text-xs font-medium text-slate-600">
+                        How the estimate is calculated
+                      </div>
+                      <ul className="mt-2 list-disc space-y-1 pl-4 text-xs leading-5 text-slate-600">
+                        {featureNotes.map((note) => (
+                          <li key={note}>{plainLanguage(note)}</li>
+                        ))}
+                        <li>
+                          Emerging-creator review signal: {asString(intel.rising_creator_rule)}{' '}
+                          Selected creators marked: {asNumber(intel.selected_rising_creators)}.
+                        </li>
+                      </ul>
+                    </div>
+                  )}
                 </details>
               )}
             </Panel>
@@ -200,12 +205,6 @@ export function InsightsContent({
                 icon={<ChartNoAxesCombined className="h-4 w-4" aria-hidden="true" />}
                 title="Estimated views by creator"
                 description="Point estimates with 80% prediction ranges for selected creators."
-                actions={
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <StatusTag tone="accent">APPROXIMATE DAY-7 PROXY</StatusTag>
-                    <StatusTag tone="warning">SIMULATED prices</StatusTag>
-                  </div>
-                }
               />
               <div className="mt-4">
                 <EstimatedViewsChart
@@ -279,11 +278,16 @@ export function InsightsContent({
                 title="What could prove this wrong?"
                 description="Evidence that would change the recommendation."
               />
-              <ul className="mt-3 list-disc space-y-2 pl-4 text-sm leading-6 text-slate-700">
-                {revision.explanations.what_could_prove_this_wrong.map((item) => (
-                  <li key={item}>{plainLanguage(item)}</li>
-                ))}
-              </ul>
+              <details className="mt-3 rounded-md border border-slate-200 bg-slate-50 px-4 py-3">
+                <summary className="cursor-pointer text-xs font-medium text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/50">
+                  Show details
+                </summary>
+                <ul className="mt-3 list-disc space-y-2 pl-4 text-sm leading-6 text-slate-700">
+                  {revision.explanations.what_could_prove_this_wrong.map((item) => (
+                    <li key={item}>{plainLanguage(item)}</li>
+                  ))}
+                </ul>
+              </details>
             </Panel>
           </div>
         </TabPanel>

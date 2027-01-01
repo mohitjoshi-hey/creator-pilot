@@ -115,7 +115,7 @@ export function BriefForm({
       <div className="mt-5 flex flex-col gap-3 border-t border-slate-100 pt-4 sm:flex-row sm:items-center sm:justify-between">
         <p className="max-w-lg text-xs leading-5 text-slate-500">
           {hasCampaign
-            ? 'Generating a new plan replaces the campaign shown across the workspace. Your current plan stays available until the new one is ready.'
+            ? 'The new plan replaces the current one once generated. Creator prices are simulated estimates.'
             : 'We validate the brief before estimating performance and building the plan. Creator prices are simulated estimates.'}
         </p>
         <Button
