@@ -10,7 +10,6 @@ import {
   estimateTitle,
   plainLanguage,
 } from '../lib/copy'
-import { AssistantReply } from '../components/AssistantReply'
 import { BriefSummary } from '../components/BriefSummary'
 import { BriefForm } from '../components/PlannerWorkspace'
 import { CampaignHeader } from '../components/CampaignHeader'
@@ -132,7 +131,7 @@ function AssumptionsPanel({
           <p className="mt-2 rounded border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs leading-5 text-slate-600">
             {plainLanguage(
               revision.relevance_filter_note ||
-                'No campaign topic matched, so no relevance filter was applied. All creators were eligible.',
+                'No campaign topic matched, so no relevance filter was applied. All creators were considered for relevance.',
             )}
           </p>
         )}
@@ -147,8 +146,6 @@ export function PlannerPage({
   sentence,
   onSentenceChange,
   onGenerate,
-  refinement,
-  onRefinementChange,
   onRefine,
   onApprove,
   loading,
@@ -160,8 +157,6 @@ export function PlannerPage({
   sentence: string
   onSentenceChange: (value: string) => void
   onGenerate: () => void
-  refinement: string
-  onRefinementChange: (value: string) => void
   onRefine: (text: string) => void
   onApprove: () => void
   loading: boolean
@@ -278,19 +273,7 @@ export function PlannerPage({
         </div>
       )}
 
-      <CampaignHeader
-        campaign={campaign}
-        refinement={refinement}
-        onRefinementChange={onRefinementChange}
-        onRefine={onRefine}
-        onApprove={onApprove}
-        loading={loading}
-        error={error}
-      />
-      <AssistantReply
-        response={campaign.assistant_response}
-        followUp={campaign.follow_up_question}
-      />
+      <CampaignHeader campaign={campaign} onApprove={onApprove} loading={loading} />
 
       <div className="mb-5 grid gap-4 md:grid-cols-2">
         <Panel className="p-5">
@@ -424,13 +407,13 @@ export function PlannerPage({
 
       <Panel className="p-5">
         <SectionHeading
-          title="Interpreted requirements"
-          description="Check what we understood from the brief. Edit any of this in plain language using the refine box above."
+          title="What I understood"
+          description="Check what I understood from the brief. Edit any of this in plain language using the message box."
           actions={
             <StatusTag tone={campaign.parsed.brief_source === 'ai' ? 'accent' : 'neutral'}>
               {campaign.parsed.brief_source === 'ai'
-                ? 'AI-structured brief'
-                : 'Rule-based interpretation'}
+                ? 'AI understood brief'
+                : 'Fallback understood brief'}
             </StatusTag>
           }
         />

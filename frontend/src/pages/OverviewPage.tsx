@@ -4,6 +4,7 @@ import type { RouteId } from '../lib/router'
 import { CampaignStatusBar } from '../components/CampaignStatusBar'
 import { PageHeader } from '../components/PageHeader'
 import { OverviewContent } from '../components/OverviewTab'
+import { RecommendationSummary } from '../components/RecommendationSummary'
 import { Button, Panel } from '../components/ui'
 
 export function OverviewPage({
@@ -75,6 +76,11 @@ export function OverviewPage({
             Open Campaign Planner
           </Button>
         }
+      />
+      <RecommendationSummary
+        campaign={campaign}
+        onOpenCreators={() => onNavigate('creators')}
+        onOpenHistory={() => onNavigate('history')}
       />
       <CampaignStatusBar
         campaign={campaign}

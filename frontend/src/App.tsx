@@ -9,6 +9,7 @@ import {
 } from './api'
 import { AppShell } from './components/AppShell'
 import { CampaignRequired } from './components/CampaignRequired'
+import { ConversationPanel } from './components/ConversationPanel'
 import { LoadingState } from './components/ui'
 import type { CampaignOut, HealthOut } from './types'
 import { useAppRouter, type RouteId } from './lib/router'
@@ -188,8 +189,6 @@ export default function App() {
         sentence={sentence}
         onSentenceChange={setSentence}
         onGenerate={handleGenerate}
-        refinement={refinement}
-        onRefinementChange={setRefinement}
         onRefine={handleRefine}
         onApprove={handleApprove}
         loading={loading}
@@ -242,8 +241,24 @@ export default function App() {
     )
   }
 
+  const conversation = campaign ? (
+    <ConversationPanel
+      campaign={campaign}
+      refinement={refinement}
+      onRefinementChange={setRefinement}
+      onRefine={handleRefine}
+      loading={loading}
+      error={error}
+    />
+  ) : null
+
   return (
-    <AppShell health={health} activeRoute={route} onNavigate={handleNavigate}>
+    <AppShell
+      health={health}
+      activeRoute={route}
+      onNavigate={handleNavigate}
+      conversation={conversation}
+    >
       {content}
     </AppShell>
   )
