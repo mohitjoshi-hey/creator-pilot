@@ -1,0 +1,68 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+
+const page = readFileSync(new URL('../src/pages/MethodologyPage.tsx', import.meta.url), 'utf8')
+
+test('methodology page includes the negative single-campaign result and 500-pool win rates', () => {
+  for (const expected of [
+    '11,717,944',
+    '70,485,469',
+    '11 creators',
+    '6 creators',
+    '55.8%',
+    '0.558',
+    '23.6%',
+    '0.236',
+    '20.6%',
+    '0.206',
+    '1,850,178',
+    '1,625,308',
+    '369 wins / 131 losses / 0 ties',
+    'Negative result',
+  ]) {
+    assert.ok(page.includes(expected), `missing ${expected}`)
+  }
+})
+
+test('methodology page states history weight sensitivity and trend backtest limits', () => {
+  for (const expected of [
+    'w = 0.85',
+    '212 history rows',
+    'w = 0.40',
+    '0.1684',
+    '0.1648',
+    '0.2106',
+    '0.2070',
+    '18',
+    '15',
+    'did not beat it on mean error',
+  ]) {
+    assert.ok(page.includes(expected), `missing ${expected}`)
+  }
+})
+
+test('methodology measured numbers match the report values', () => {
+  for (const expected of [
+    'n = 5,954',
+    '1.376',
+    '1.571',
+    '83.0%',
+    '78.4%',
+    '91.0%',
+    '88.0%',
+    '1.523',
+    '1.118',
+    '1.035',
+    '1.221',
+    '1.258',
+    '1.729',
+    '1.341',
+    '2,622',
+    '62,389',
+    '99.1%',
+    '2024-12-10',
+  ]) {
+    assert.ok(page.includes(expected), `missing ${expected}`)
+  }
+})
