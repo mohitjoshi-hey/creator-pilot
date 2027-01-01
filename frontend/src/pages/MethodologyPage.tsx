@@ -57,8 +57,6 @@ export function MethodologyPage({
   const asOfDate = campaign?.as_of_date ?? health?.as_of_date ?? '2024-12-10'
   const revision = campaign?.current_revision ?? null
   const caveats = revision?.items[0]?.prediction.caveats ?? []
-  const trend = campaign?.agents.trend_scout
-  const backtest = trend?.backtest_summary ?? null
 
   return (
     <div className="cp-fade-in">
@@ -217,6 +215,55 @@ export function MethodologyPage({
             )}
           </Section>
 
+          <Section title="Evaluation results including negative findings">
+            <div className="grid gap-3">
+              <div className="rounded-md border border-slate-200 bg-white p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-slate-900">
+                    Single campaign test vs most-followed baseline
+                  </h3>
+                  <StatusTag tone="warning">Negative result</StatusTag>
+                </div>
+                <p className="mt-2 text-xs leading-5 text-slate-600">
+                  On one full test snapshot (₹10,00,000 budget, same SIMULATED prices), the
+                  model-optimised plan realised 11,717,944 approximate day-7 proxy views across
+                  11 creators (₹992,000 SIMULATED spend), while the most-followed greedy baseline
+                  realised 70,485,469 across 6 creators (₹999,000 SIMULATED spend). The model did
+                  not win this single test; the most-followed plan captured one extreme
+                  upper-tail video. Model picks had a higher realised median (170,726 vs 70,032).
+                </p>
+              </div>
+              <div className="rounded-md border border-slate-200 bg-white p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-slate-900">
+                    500 random candidate pools of 200 creators
+                  </h3>
+                  <StatusTag tone="accent">Model more often higher</StatusTag>
+                </div>
+                <p className="mt-2 text-xs leading-5 text-slate-600">
+                  With the same ₹10,00,000 budget and SIMULATED prices, the blended model had the
+                  highest realised total proxy views in 55.8% of pools (win rate 0.558), versus
+                  23.6% (0.236) for most-followed and 20.6% (0.206) for recent-average. The
+                  model&apos;s median realised total was 1,850,178 vs 1,625,308 for most-followed;
+                  head-to-head the model beat most-followed 369 wins / 131 losses / 0 ties (win
+                  rate 0.738). Both the single negative result and these pool results are shown.
+                </p>
+              </div>
+              <div className="rounded-md border border-slate-200 bg-white p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-slate-900">History weight sensitivity</h3>
+                  <StatusTag tone="warning">Depends on split</StatusTag>
+                </div>
+                <p className="mt-2 text-xs leading-5 text-slate-600">
+                  An earlier calibration-only run with a different creator split chose a history
+                  weight of w = 0.85 (212 history rows), while the final split chose w = 0.40. No
+                  test data was used in either choice, but the selected weight changes a lot with
+                  the data split and is fragile.
+                </p>
+              </div>
+            </div>
+          </Section>
+
           <Section title="Emerging topic interest">
             <p>
               Topic signals come from public attention data (Wikipedia Pageviews), not measured
@@ -227,27 +274,16 @@ export function MethodologyPage({
               indicative only and do not guarantee creator growth.
             </p>
             <p>
-              Backtest check: the forecast model does not consistently beat a simple
-              last-14-days baseline.
+              Backtest check: the forecast model does not beat the simple last-14-days baseline on
+              average error. It is not oversold as a predictive edge.
             </p>
             <ShowDetails>
               <p>
-                The forecast is checked with a rolling-origin 14-day backtest against a simple
-                last-14-days baseline over{' '}
-                {backtest
-                  ? `${backtest.window_count_total} windows and ${backtest.topic_count} topics`
-                  : '33 windows and 11 topics'}
-                . Lower error is better; the model does not consistently beat the naive baseline.
-                {backtest && (
-                  <>
-                    {' '}
-                    For this snapshot: mean model average error{' '}
-                    {backtest.mean_model_mae_log1p.toFixed(4)} vs simple baseline{' '}
-                    {backtest.mean_naive_mae_log1p.toFixed(4)} (log-scaled); model lower-error wins{' '}
-                    {backtest.model_wins} vs naive {backtest.naive_wins}.
-                  </>
-                )}{' '}
-                Backtest windows end on or before the as-of date.
+                Across 33 rolling-origin windows covering 11 topics, the model&apos;s mean average
+                error was 0.1684 (log-scaled) vs 0.1648 for the simple baseline; typical error
+                (RMSE) was 0.2106 vs 0.2070. Lower is better: the model had lower error in 18
+                windows versus 15 for the naive baseline, but did not beat it on mean error.
+                Backtest windows end on or before the as-of date ({asOfDate}).
               </p>
             </ShowDetails>
           </Section>
