@@ -60,6 +60,19 @@ export function timingStatusLabel(status: string): string {
   return labels[status] ?? status.replaceAll('_', ' ')
 }
 
+export function featureLabel(feature: string): string {
+  const labels: Record<string, string> = {
+    log_subscribers: 'Audience size (log-scaled)',
+    log_duration: 'Typical video length (log-scaled)',
+    duration_missing: 'Video length missing',
+    category_id: 'Creator category',
+    title_chars: 'Title length in characters',
+    title_words: 'Title length in words',
+    'subscribers (SIMULATED profile input)': 'Subscriber count (simulated profile input)',
+  }
+  return labels[feature] ?? plainLanguage(feature).replaceAll('_', ' ')
+}
+
 export function agentInputLabel(agent: string): string {
   const labels: Record<string, string> = {
     trend_scout: 'Topic trends',

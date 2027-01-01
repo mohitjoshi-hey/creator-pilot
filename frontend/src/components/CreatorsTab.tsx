@@ -1,5 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ChevronDown, ChevronUp, GitCompareArrows, Search, ShieldAlert } from 'lucide-react'
+import {
+  ChevronDown,
+  ChevronUp,
+  GitCompareArrows,
+  RefreshCw,
+  Search,
+  ShieldAlert,
+} from 'lucide-react'
 import { formatInr, formatViews, searchCampaignCreators } from '../api'
 import type {
   AgentEffectOut,
@@ -12,12 +19,24 @@ import {
   REVIEW_DISCLOSURE,
   agentInputLabel,
   estimateShortLabel,
+  featureLabel,
   plainLanguage,
   selectionStatusLabel,
 } from '../lib/copy'
-import { Button, EmptyState, Panel, SectionHeading, StatusTag, inputClass, type Tone } from './ui'
+import {
+  Alert,
+  Button,
+  EmptyState,
+  Panel,
+  SectionHeading,
+  StatusTag,
+  TabList,
+  TabPanel,
+  inputClass,
+  type Tone,
+} from './ui'
 
-type Filter = 'selected' | 'search' | 'flagged'
+type CreatorsTabId = 'picked' | 'needs_review' | 'excluded' | 'why_not' | 'search'
 
 function statusTone(status: CreatorPlanItem['selection_status']): Tone {
   if (status === 'selected') return 'success'
@@ -44,6 +63,7 @@ function effectsForCreator(effects: AgentEffectOut[], creatorId: string): AgentE
 function CreatorRow({
   item,
   busy,
+  pendingAction,
   agentEffects,
   disagreementRule,
   onExclude,
@@ -52,6 +72,7 @@ function CreatorRow({
 }: {
   item: CreatorPlanItem
   busy: boolean
+  pendingAction: string | null
   agentEffects: AgentEffectOut[]
   disagreementRule: string
   onExclude: (id: string) => void
@@ -60,9 +81,12 @@ function CreatorRow({
 }) {
   const [expanded, setExpanded] = useState(false)
   const [confirmingOverride, setConfirmingOverride] = useState(false)
-  const blocked = item.selection_status === 'blocked_by_conflict_cap'
+  const holdPending = item.conflict.active && !item.conflict.override_applied
   const needsReview = item.auditor.review_required
   const affectedEffects = effectsForCreator(agentEffects, item.creator_id)
+  const excludePending = busy && pendingAction === `Exclude ${item.creator_id}.`
+  const includePending = busy && pendingAction === `Include ${item.creator_id}.`
+  const overridePending = busy && pendingAction === `Override ${item.creator_id}.`
 
   return (
     <div
@@ -109,32 +133,77 @@ function CreatorRow({
               )}
               Details
             </Button>
-            {item.selected ? (
+            {holdPending ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={busy}
+                onClick={() => setConfirmingOverride(true)}
+              >
+                <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
+                Override hold after review
+              </Button>
+            ) : item.selected ? (
               <Button
                 size="sm"
                 variant="danger"
                 disabled={busy}
+                aria-busy={excludePending}
                 onClick={() => onExclude(item.creator_id)}
               >
-                Exclude
+                {excludePending && (
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                )}
+                {excludePending ? 'Updating plan...' : 'Exclude'}
               </Button>
             ) : (
               <Button
                 size="sm"
                 variant="secondary"
                 disabled={busy}
-                title={
-                  blocked
-                    ? 'Held out by a payment hold. Include will explain the human review requirement.'
-                    : undefined
-                }
+                aria-busy={includePending}
                 onClick={() => onInclude(item.creator_id)}
               >
-                Include
+                {includePending && (
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                )}
+                {includePending ? 'Updating plan...' : 'Include'}
               </Button>
             )}
           </div>
         </div>
+
+        {holdPending && confirmingOverride && (
+          <div className="mt-4 rounded-md border border-amber-300 bg-amber-50 p-3 text-xs leading-5 text-amber-950">
+            <p>
+              Confirm that a human reviewed the conflicting evidence below. Overriding creates a
+              new revision, lifts the payment hold so the creator is eligible, and keeps the
+              original evidence and Verify before paying note on record.
+            </p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={busy}
+                aria-busy={overridePending}
+                onClick={() => onOverrideConflict(item.creator_id)}
+              >
+                {overridePending && (
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                )}
+                {overridePending ? 'Updating plan...' : 'Confirm override after review'}
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={busy}
+                onClick={() => setConfirmingOverride(false)}
+              >
+                Cancel
+              </Button>
+            </div>
+          </div>
+        )}
 
         <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 text-sm sm:grid-cols-4">
           <div>
@@ -232,49 +301,6 @@ function CreatorRow({
                   ? plainLanguage(item.conflict.override_note)
                   : ''}
               </div>
-              {!item.conflict.override_applied && item.conflict.spend_cap_inr !== null && (
-                <div className="mt-3">
-                  {!confirmingOverride ? (
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      disabled={busy}
-                      onClick={() => setConfirmingOverride(true)}
-                    >
-                      Override hold after review…
-                    </Button>
-                  ) : (
-                    <div className="rounded-md border border-amber-300 bg-white/80 p-3 text-xs leading-5 text-amber-950">
-                      <p>
-                        Confirm that a human reviewed the conflicting evidence above. Overriding
-                        creates a new revision, lifts the payment hold so the creator is eligible,
-                        and keeps the original evidence and Verify before paying note on record.
-                      </p>
-                      <div className="mt-2 flex flex-wrap gap-2">
-                        <Button
-                          size="sm"
-                          variant="primary"
-                          disabled={busy}
-                          onClick={() => {
-                            setConfirmingOverride(false)
-                            onOverrideConflict(item.creator_id)
-                          }}
-                        >
-                          Confirm override after review
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          disabled={busy}
-                          onClick={() => setConfirmingOverride(false)}
-                        >
-                          Cancel
-                        </Button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
             </div>
           </div>
         </div>
@@ -300,7 +326,7 @@ function CreatorRow({
               <ul className="mt-1.5 list-disc space-y-0.5 pl-4 text-xs leading-5 text-slate-600">
                 {item.prediction.feature_explanations.map((feature) => (
                   <li key={feature.feature}>
-                    {feature.feature}: {String(feature.value)}
+                    {featureLabel(feature.feature)}: {String(feature.value)}
                     {feature.contribution !== null
                       ? ` (contribution ${feature.contribution})`
                       : ''}
@@ -501,7 +527,7 @@ function WhyNotPanel({
 
   if (whyNot.length === 0) {
     return (
-      <Panel className="mt-5 p-5">
+      <Panel className="p-5">
         <SectionHeading
           icon={<GitCompareArrows className="h-4 w-4" />}
           title="Why not this creator?"
@@ -517,7 +543,7 @@ function WhyNotPanel({
   }
 
   return (
-    <Panel className="mt-5 p-5">
+    <Panel className="p-5">
       <SectionHeading
         icon={<GitCompareArrows className="h-4 w-4" />}
         title="Why not this creator?"
@@ -612,15 +638,17 @@ export function CreatorsTab({
   onInclude,
   onOverrideConflict,
   busy,
+  pendingAction,
 }: {
   campaign: CampaignOut
   onExclude: (id: string) => void
   onInclude: (id: string) => void
   onOverrideConflict: (id: string) => void
   busy: boolean
+  pendingAction: string | null
 }) {
   const revision = campaign.current_revision
-  const [filter, setFilter] = useState<Filter>('selected')
+  const [tab, setTab] = useState<CreatorsTabId>('picked')
   const [searchQuery, setSearchQuery] = useState('')
   const [searchState, setSearchState] = useState<{
     query: string
@@ -629,20 +657,34 @@ export function CreatorsTab({
     error: string | null
   }>({ query: '', result: null, loading: false, error: null })
 
-  const counts = useMemo(() => {
-    const selected = revision.items.filter((item) => item.selected).length
-    const flagged = revision.items.filter(
-      (item) => item.auditor.review_required || item.conflict.active,
-    ).length
-    return {
-      selected,
-      other: Math.max(0, revision.pool_size - selected),
-      flagged,
-    }
-  }, [revision.items, revision.pool_size])
+  const selectedItems = useMemo(
+    () => revision.items.filter((item) => item.selected),
+    [revision.items],
+  )
+  const excludedItems = useMemo(
+    () => revision.items.filter((item) => item.selection_status === 'excluded'),
+    [revision.items],
+  )
+  const pendingHoldItems = useMemo(
+    () =>
+      revision.items.filter(
+        (item) => item.conflict.active && !item.conflict.override_applied,
+      ),
+    [revision.items],
+  )
+  const reviewOnlyItems = useMemo(
+    () =>
+      revision.items.filter(
+        (item) =>
+          item.auditor.review_required &&
+          !(item.conflict.active && !item.conflict.override_applied),
+      ),
+    [revision.items],
+  )
+  const needsReviewCount = pendingHoldItems.length + reviewOnlyItems.length
 
   const trimmedQuery = searchQuery.trim()
-  const searchActive = filter === 'search' && trimmedQuery.length >= 2
+  const searchActive = tab === 'search' && trimmedQuery.length >= 2
 
   useEffect(() => {
     if (!searchActive) return
@@ -689,142 +731,240 @@ export function CreatorsTab({
   const searchLoading = searchActive && (!searchReady || searchState.loading)
   const searchError = searchReady ? searchState.error : null
 
-  const filtered = useMemo(() => {
-    if (filter === 'selected') return revision.items.filter((item) => item.selected)
-    if (filter === 'flagged') {
-      return revision.items.filter(
-        (item) => item.auditor.review_required || item.conflict.active,
-      )
-    }
-    return searchResult?.items ?? []
-  }, [filter, revision.items, searchResult])
-
-  const filters: Array<{ id: Filter; label: string; count: number }> = [
-    { id: 'selected', label: 'Recommended', count: counts.selected },
-    { id: 'flagged', label: 'Needs review', count: counts.flagged },
-    { id: 'search', label: 'Search other creators', count: counts.other },
+  const tabs: Array<{ id: CreatorsTabId; label: string; count?: number }> = [
+    { id: 'picked', label: 'Picked', count: selectedItems.length },
+    { id: 'needs_review', label: 'Needs review', count: needsReviewCount },
+    { id: 'excluded', label: 'Excluded', count: excludedItems.length },
+    {
+      id: 'why_not',
+      label: 'Why not others',
+      count: revision.explanations.why_not.length,
+    },
+    { id: 'search', label: 'Search' },
   ]
+
+  function renderCreatorRow(item: CreatorPlanItem) {
+    return (
+      <CreatorRow
+        key={item.creator_id}
+        item={item}
+        busy={busy}
+        pendingAction={pendingAction}
+        agentEffects={revision.agent_effects}
+        disagreementRule={revision.disagreement_rule}
+        onExclude={onExclude}
+        onInclude={onInclude}
+        onOverrideConflict={onOverrideConflict}
+      />
+    )
+  }
 
   return (
     <div className="cp-fade-in space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-base font-semibold text-slate-950">Creator list</h2>
+          <h2 className="text-base font-semibold text-slate-950">Creator review</h2>
           <p className="mt-1 max-w-3xl text-sm leading-5 text-slate-500">
             {estimateShortLabel(campaign.predictor_mode, revision.prediction_label)} are
             approximate and based on an approximate day-7 proxy. Prices are simulated estimates.{' '}
             {REVIEW_DISCLOSURE}
           </p>
-        </div>
-        <div
-          role="group"
-          aria-label="Filter creators"
-          className="flex flex-wrap gap-1 rounded-md border border-slate-200 bg-slate-100 p-1"
-        >
-          {filters.map((item) => {
-            const active = filter === item.id
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setFilter(item.id)}
-                aria-pressed={active}
-                className={`inline-flex min-h-8 items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/50 ${
-                  active
-                    ? 'bg-white text-slate-950 shadow-sm'
-                    : 'text-slate-500 hover:bg-white/70 hover:text-slate-900'
-                }`}
-              >
-                {item.label}
-                <span className={`tabular-nums ${active ? 'text-indigo-600' : 'text-slate-400'}`}>
-                  {item.count}
-                </span>
-              </button>
-            )
-          })}
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            <StatusTag tone="accent">APPROXIMATE DAY-7 PROXY</StatusTag>
+            <StatusTag tone="warning">SIMULATED prices</StatusTag>
+          </div>
         </div>
       </div>
 
-      {filter === 'search' && (
-        <Panel className="p-4">
-          <label htmlFor="creator-search" className="text-xs font-medium text-slate-500">
-            Search creators not currently recommended
-          </label>
-          <div className="relative mt-2">
-            <Search
-              className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400"
-              aria-hidden="true"
-            />
-            <input
-              id="creator-search"
-              type="search"
-              value={searchQuery}
-              onChange={(event) => setSearchQuery(event.target.value)}
-              placeholder="Type at least 2 characters, e.g. skincare, CP-125, gaming, finance"
-              className={`pl-9 ${inputClass}`}
-            />
+      {needsReviewCount > 0 && (
+        <Alert tone="warning" title="Payment holds and review flags">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-1 text-sm leading-5">
+              {pendingHoldItems.length > 0 && (
+                <p>
+                  <strong>{pendingHoldItems.length}</strong> creator
+                  {pendingHoldItems.length === 1 ? '' : 's'} on a payment hold — verify before
+                  paying and override only after human review.
+                </p>
+              )}
+              {reviewOnlyItems.length > 0 && (
+                <p>
+                  <strong>{reviewOnlyItems.length}</strong> creator
+                  {reviewOnlyItems.length === 1 ? '' : 's'} flagged for human review.
+                </p>
+              )}
+              <p>{REVIEW_DISCLOSURE}</p>
+            </div>
+            <Button size="sm" variant="secondary" onClick={() => setTab('needs_review')}>
+              Open Needs review
+            </Button>
           </div>
-          <p className="mt-2 text-xs text-slate-500" role="status">
-            {searchQuery.trim().length < 2
-              ? 'Search is on demand: the full creator pool is not listed by default.'
-              : searchLoading
-                ? 'Searching the remaining creator pool…'
-                : searchError
-                  ? searchError
-                  : searchResult
-                    ? `${searchResult.total_matches} other creator${searchResult.total_matches === 1 ? '' : 's'} matched; showing ${searchResult.returned} of up to 30 results.`
-                    : 'Type at least 2 characters to search.'}
-          </p>
-        </Panel>
+        </Alert>
       )}
 
-      <Panel className="overflow-hidden">
-        {filtered.length === 0 ? (
-          <div className="p-4">
-            <EmptyState
-              title={
-                filter === 'search'
-                  ? searchQuery.trim().length < 2
-                    ? 'Search other creators on demand'
-                    : searchLoading
-                      ? 'Searching other creators…'
-                      : searchError
-                        ? 'Search unavailable'
-                        : 'No other creators match this search'
-                  : 'No creators match this view'
-              }
-              description={
-                filter === 'search'
-                  ? searchQuery.trim().length < 2
-                    ? 'Enter a creator ID, topic, category or tag to inspect other creators.'
+      <TabList
+        label="Creator views"
+        items={tabs}
+        activeId={tab}
+        onChange={setTab}
+        idPrefix="creators"
+      />
+
+      {tab === 'picked' && (
+        <TabPanel id="creators-panel-picked" labelledBy="creators-tab-picked">
+          <Panel className="overflow-hidden">
+            {selectedItems.length === 0 ? (
+              <div className="p-4">
+                <EmptyState
+                  title="No picked creators"
+                  description="This revision has no selected creators. Refine the brief or constraints to build a plan."
+                />
+              </div>
+            ) : (
+              <>
+                <div className="border-b border-slate-200 px-4 py-3 text-xs font-medium text-slate-500 sm:px-5">
+                  Picked creators ({selectedItems.length})
+                </div>
+                {selectedItems.map(renderCreatorRow)}
+              </>
+            )}
+          </Panel>
+        </TabPanel>
+      )}
+
+      {tab === 'needs_review' && (
+        <TabPanel id="creators-panel-needs_review" labelledBy="creators-tab-needs_review">
+          <Panel className="overflow-hidden">
+            {needsReviewCount === 0 ? (
+              <div className="p-4">
+                <EmptyState
+                  title="No creators need review"
+                  description="No creator currently has a payment hold or human-review flag in this revision."
+                />
+              </div>
+            ) : (
+              <>
+                {pendingHoldItems.length > 0 && (
+                  <div>
+                    <div className="border-b border-slate-200 bg-amber-50/50 px-4 py-3 text-xs font-medium text-amber-900 sm:px-5">
+                      Payment holds ({pendingHoldItems.length})
+                    </div>
+                    {pendingHoldItems.map(renderCreatorRow)}
+                  </div>
+                )}
+                {reviewOnlyItems.length > 0 && (
+                  <div
+                    className={
+                      pendingHoldItems.length > 0 ? 'border-t border-slate-200' : undefined
+                    }
+                  >
+                    <div className="border-b border-slate-200 px-4 py-3 text-xs font-medium text-slate-500 sm:px-5">
+                      Review flags ({reviewOnlyItems.length})
+                    </div>
+                    {reviewOnlyItems.map(renderCreatorRow)}
+                  </div>
+                )}
+              </>
+            )}
+          </Panel>
+        </TabPanel>
+      )}
+
+      {tab === 'excluded' && (
+        <TabPanel id="creators-panel-excluded" labelledBy="creators-tab-excluded">
+          <Panel className="overflow-hidden">
+            {excludedItems.length === 0 ? (
+              <div className="p-4">
+                <EmptyState
+                  title="No excluded creators"
+                  description="Creators excluded by a manager instruction appear here with an Include action so the exclusion can always be undone."
+                />
+              </div>
+            ) : (
+              <>
+                <div className="border-b border-slate-200 px-4 py-3 text-xs font-medium text-slate-500 sm:px-5">
+                  Excluded creators ({excludedItems.length})
+                </div>
+                {excludedItems.map(renderCreatorRow)}
+              </>
+            )}
+          </Panel>
+        </TabPanel>
+      )}
+
+      {tab === 'why_not' && (
+        <TabPanel id="creators-panel-why_not" labelledBy="creators-tab-why_not">
+          <WhyNotPanel
+            whyNot={revision.explanations.why_not}
+            poolSize={revision.pool_size}
+            selectedCount={selectedItems.length}
+          />
+        </TabPanel>
+      )}
+
+      {tab === 'search' && (
+        <TabPanel id="creators-panel-search" labelledBy="creators-tab-search">
+          <div className="space-y-5">
+            <Panel className="p-4">
+              <label htmlFor="creator-search" className="text-xs font-medium text-slate-500">
+                Search creators not currently recommended
+              </label>
+              <div className="relative mt-2">
+                <Search
+                  className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400"
+                  aria-hidden="true"
+                />
+                <input
+                  id="creator-search"
+                  type="search"
+                  value={searchQuery}
+                  onChange={(event) => setSearchQuery(event.target.value)}
+                  placeholder="Type at least 2 characters, e.g. skincare, CP-125, gaming, finance"
+                  className={`pl-9 ${inputClass}`}
+                />
+              </div>
+              <p className="mt-2 text-xs text-slate-500" role="status">
+                {searchQuery.trim().length < 2
+                  ? 'Search is on demand: the full creator pool is not listed by default.'
+                  : searchLoading
+                    ? 'Searching the remaining creator pool…'
                     : searchError
                       ? searchError
-                      : 'Try another ID, topic or category, or refine the campaign constraints.'
-                  : 'Try another filter or refine the campaign constraints.'
-              }
-            />
-          </div>
-        ) : (
-          filtered.map((item) => (
-            <CreatorRow
-              key={item.creator_id}
-              item={item}
-              busy={busy}
-              agentEffects={revision.agent_effects}
-              disagreementRule={revision.disagreement_rule}
-              onExclude={onExclude}
-              onInclude={onInclude}
-              onOverrideConflict={onOverrideConflict}
-            />
-          ))
-        )}
-      </Panel>
+                      : searchResult
+                        ? `${searchResult.total_matches} other creator${searchResult.total_matches === 1 ? '' : 's'} matched; showing ${searchResult.returned} of up to 30 results.`
+                        : 'Type at least 2 characters to search.'}
+              </p>
+            </Panel>
 
-      <WhyNotPanel
-        whyNot={revision.explanations.why_not}
-        poolSize={revision.pool_size}
-        selectedCount={revision.items.filter((item) => item.selected).length}
-      />
+            <Panel className="overflow-hidden">
+              {searchResult?.items.length ? (
+                searchResult.items.map(renderCreatorRow)
+              ) : (
+                <div className="p-4">
+                  <EmptyState
+                    title={
+                      searchQuery.trim().length < 2
+                        ? 'Search other creators on demand'
+                        : searchLoading
+                          ? 'Searching other creators…'
+                          : searchError
+                            ? 'Search unavailable'
+                            : 'No other creators match this search'
+                    }
+                    description={
+                      searchQuery.trim().length < 2
+                        ? 'Enter a creator ID, topic, category or tag to inspect other creators.'
+                        : searchError
+                          ? searchError
+                          : 'Try another ID, topic or category, or refine the campaign constraints.'
+                    }
+                  />
+                </div>
+              )}
+            </Panel>
+          </div>
+        </TabPanel>
+      )}
     </div>
   )
 }

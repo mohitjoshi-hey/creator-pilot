@@ -15,6 +15,9 @@ const ROUTE_LABEL: Record<AssistantResponse['route'], string> = {
 }
 
 function understoodSummary(response: AssistantResponse): string {
+  if (response.understood) {
+    return response.understood
+  }
   if (response.route === 'change_plan') {
     return 'You asked to change the plan.'
   }

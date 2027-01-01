@@ -132,8 +132,8 @@ export function HistoryTab({ campaign }: { campaign: CampaignOut }) {
             </>
           ) : (
             <>
-              Revision v{revision.version} is a draft. Use “Approve plan” above to confirm the
-              current allocation.
+              Revision v{revision.version} is a draft. Use the “Approve plan” button in Overview
+              to confirm the current allocation.
             </>
           )}
         </p>

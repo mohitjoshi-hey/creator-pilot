@@ -61,6 +61,7 @@ export default function App() {
   const [health, setHealth] = useState<HealthOut | null>(null)
   const [restoring, setRestoring] = useState(() => readStoredCampaignId() !== null)
   const [loading, setLoading] = useState(false)
+  const [pendingAction, setPendingAction] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -99,8 +100,13 @@ export default function App() {
     }
   }, [])
 
-  async function run<T>(action: () => Promise<T>, onSuccess: (value: T) => void) {
+  async function run<T>(
+    action: () => Promise<T>,
+    onSuccess: (value: T) => void,
+    actionKey: string | null = null,
+  ) {
     setLoading(true)
+    setPendingAction(actionKey)
     setError(null)
     try {
       const result = await action()
@@ -109,6 +115,7 @@ export default function App() {
       setError(extractErrorMessage(err))
     } finally {
       setLoading(false)
+      setPendingAction(null)
     }
   }
 
@@ -138,6 +145,7 @@ export default function App() {
         setCampaign(result)
         setRefinement('')
       },
+      text,
     )
   }
 
@@ -173,6 +181,7 @@ export default function App() {
     run(
       () => overrideConflictCap(campaign.campaign_id, creatorId, true),
       (result) => setCampaign(result),
+      `Override ${creatorId}.`,
     )
   }
 
@@ -190,7 +199,6 @@ export default function App() {
         onSentenceChange={setSentence}
         onGenerate={handleGenerate}
         onRefine={handleRefine}
-        onApprove={handleApprove}
         loading={loading}
         error={error}
         onNavigate={handleNavigate}
@@ -215,18 +223,15 @@ export default function App() {
         onExclude={(id) => handleRefine(`Exclude ${id}.`)}
         onInclude={(id) => handleRefine(`Include ${id}.`)}
         onOverrideConflict={handleOverrideConflict}
-        onApprove={handleApprove}
         busy={loading}
-        error={error}
+        pendingAction={pendingAction}
+        onNavigate={handleNavigate}
       />
     )
   } else if (route === 'insights') {
     content = (
       <InsightsPage
         campaign={campaign}
-        onApprove={handleApprove}
-        loading={loading}
-        error={error}
         onNavigate={handleNavigate}
       />
     )
@@ -234,9 +239,7 @@ export default function App() {
     content = (
       <HistoryPage
         campaign={campaign}
-        onApprove={handleApprove}
-        loading={loading}
-        error={error}
+        onNavigate={handleNavigate}
       />
     )
   }

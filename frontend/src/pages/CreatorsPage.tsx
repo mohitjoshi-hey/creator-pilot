@@ -1,24 +1,25 @@
 import type { CampaignOut } from '../types'
-import { CampaignStatusBar } from '../components/CampaignStatusBar'
+import type { RouteId } from '../lib/router'
 import { CreatorsTab } from '../components/CreatorsTab'
 import { PageHeader } from '../components/PageHeader'
+import { RevisionStatusLine } from '../components/RevisionStatusLine'
 
 export function CreatorsPage({
   campaign,
   onExclude,
   onInclude,
   onOverrideConflict,
-  onApprove,
   busy,
-  error,
+  pendingAction,
+  onNavigate,
 }: {
   campaign: CampaignOut
   onExclude: (id: string) => void
   onInclude: (id: string) => void
   onOverrideConflict: (id: string) => void
-  onApprove: () => void
   busy: boolean
-  error: string | null
+  pendingAction: string | null
+  onNavigate: (route: RouteId) => void
 }) {
   return (
     <div className="cp-fade-in">
@@ -26,18 +27,14 @@ export function CreatorsPage({
         title="Creators"
         description="Review recommended creators, resolve review flags and search other creators."
       />
-      <CampaignStatusBar
-        campaign={campaign}
-        onApprove={onApprove}
-        loading={busy}
-        error={error}
-      />
+      <RevisionStatusLine campaign={campaign} onOpenOverview={() => onNavigate('overview')} />
       <CreatorsTab
         campaign={campaign}
         onExclude={onExclude}
         onInclude={onInclude}
         onOverrideConflict={onOverrideConflict}
         busy={busy}
+        pendingAction={pendingAction}
       />
     </div>
   )
