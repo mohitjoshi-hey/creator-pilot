@@ -36,16 +36,20 @@ flowchart TD
 
 1. **React frontend** (`frontend/`) owns the six pages (Overview, Campaign
    Planner, Creators, Campaign Insights, Campaign History, Methodology), the
-   shared chat box and the approval action. It talks only to the API base URL in
-   `VITE_API_BASE_URL`. It stores only the active campaign ID in
-   `localStorage`; a 404 clears that ID and shows “Your earlier plan has
-   expired. Please create it again.” A timeout or network error keeps the ID.
+   shared chat box and the approval action. With no campaign, `/` opens the
+   Planner brief directly; the chart-heavy Insights page is lazy-loaded only
+   when opened, and the fixed chat box starts collapsed on narrow screens. It
+   talks only to the API base URL in `VITE_API_BASE_URL`. It stores only the
+   active campaign ID in `localStorage`; a 404 clears that ID and shows “Your
+   earlier plan has expired. Please create it again.” A timeout or network
+   error keeps the ID.
 2. **FastAPI backend** (`backend/app/main.py`) exposes health, create, read,
    refine, creator-search, conflict-override and approve endpoints. CORS is
    restricted to `FRONTEND_URL` (comma-separated origins allowed), defaulting
-   to local Vite origins. `/health` reports `predictor_mode` (`trained_model` or
-   `dummy`), `trained_model`, as-of date, labels and LLM availability/quota
-   state without exposing keys.
+   to local Vite origins, and gzip compresses responses over 1000 bytes without
+   changing payload contents. `/health` reports `predictor_mode`
+   (`trained_model` or `dummy`), `trained_model`, as-of date, labels and LLM
+   availability/quota state without exposing keys.
 3. **Campaign orchestrator** (`CampaignService`) parses the brief, runs the
    agents, builds the optimiser inputs, preserves immutable plan revisions,
    persists campaigns and produces explanations. It rejects unknown creators
@@ -58,9 +62,11 @@ flowchart TD
    predictor is used instead.
 5. **Trend Scout** loads the committed Wikipedia pageview snapshot through
    `2024-12-10`, forecasts 11 fixed topics with Statsmodels exponential
-   smoothing and backtests vs a naive baseline. It contributes a bounded
-   priority-weight multiplier (0.90–1.10) and rising-topic context. Wikipedia
-   attention is only a proxy for creator opportunity.
+   smoothing and backtests vs a naive baseline. The backtest did not beat the
+   naive baseline on mean error, so this is presented as a bounded proxy signal,
+   not a demonstrated edge. It contributes a bounded priority-weight multiplier
+   (0.90–1.10) and rising-topic context. Wikipedia attention is only a proxy
+   for creator opportunity.
 6. **Campaign Auditor** classifies catalog topics, scores brand relevance and
    flags unusual patterns or incomplete observations for human review. Flags
    are prompts to check, never fraud accusations. A rising topic plus a flag
@@ -105,13 +111,17 @@ flowchart TD
 The LLM understands and converses; it never chooses creators, allocates money
 or supplies metrics. Each chat message can make **at most two Gemini calls**:
 one to interpret the message and one to compose a grounded reply. Exact
-`Include CP-###.` / `Exclude CP-###.` commands make zero Gemini calls. If Gemini
-is unavailable, fails, or returns a 429/resource-exhausted/free-tier quota
-error, the backend activates a cooldown (`GEMINI_QUOTA_COOLDOWN_SECONDS`,
-default 60 seconds), skips further Gemini calls during that window, uses the
-deterministic fallback, and shows the fallback notice/source label clearly.
-API keys are read only from host environment variables (or local gitignored
-`backend/.env`), never from source or frontend builds.
+`Include CP-###.` / `Exclude CP-###.` commands make zero Gemini calls. Each
+Gemini call has a user-facing wait of `GEMINI_TIMEOUT_MS` (default 6000 ms)
+enforced by a daemon-thread wrapper; the SDK HTTP deadline stays at least
+10000 ms because the SDK rejects shorter deadlines. If Gemini is unavailable,
+times out, fails, or returns a 429/resource-exhausted/free-tier quota error,
+the backend uses the deterministic fallback; quota errors also activate a
+cooldown (`GEMINI_QUOTA_COOLDOWN_SECONDS`, default 60 seconds) that skips
+further Gemini calls during that window. The UI/API shows the fallback
+notice/source label clearly. API keys are read only from host environment
+variables (or local gitignored `backend/.env`), never from source or frontend
+builds.
 
 ## Hosting and deployment shape
 
