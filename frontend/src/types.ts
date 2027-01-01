@@ -227,6 +227,7 @@ export interface CreatorPlanItem {
   tags: string[]
   primary_topic: string
   topic_confidence: number
+  supported_by_metadata?: boolean
   subscribers: number
   selected: boolean
   allocation_inr: number

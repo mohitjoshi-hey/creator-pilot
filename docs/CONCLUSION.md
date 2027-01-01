@@ -48,11 +48,14 @@ language and never invents metrics.
   (1,850,178), highest win rate (0.558) and beat most-followed pairwise in 369
   of 500 pools (131 losses).
 - **Product behaviour:** the ₹10L → ₹6L refinement flow works on the current
-  trained blended model: v1 selects 14 creators, spends ₹9,98,000 and predicts
-  577,112.5 views; v2 selects 11 creators, spends ₹5,99,000 and predicts
-  337,934.6 views (change −239,177.9), dropping 4 and adding 1 creator.
-  Immutable revisions, explanations, conflict holds and approval are covered by
-  tests (**152 backend passed** locally; **26 frontend tests** passed).
+  trained blended model: v1 selects 20 creators, spends ₹10,00,000 and predicts
+  246,938.2 views; v2 selects 16 creators, spends ₹6,00,000 and predicts
+  161,150.5 views (change −85,787.7), dropping 4 and adding none. The sunscreen
+  brief selects 20 creators, spends ₹9,99,000 and predicts 242,903.6 views; its
+  ₹6L refinement selects 21 creators, spends ₹6,00,000 and predicts 160,008.1
+  views. Immutable revisions, explanations, conflict holds and approval are
+  covered by tests (**162 backend passed** locally; **26 frontend tests**
+  passed).
 - **App parity:** the deployed predictor uses the same shared blend formula and
   `w = 0.40` artifact value as the evaluation; the plan-level range is labelled
   as a plain sum of per-creator 80% bounds, not a joint 80% interval.
@@ -100,12 +103,13 @@ language and never invents metrics.
 6. Topic labels remain imbalanced and unverified: `other` is 1,177 of 2,622
    creators and `skincare` only 8; no improved fresh-50 evaluation was done.
 7. Optional Gemini parsing requires a runtime key and network access; live
-   Gemini measured 7.87 s create and 6.00 s refine (above the 3 s target), while
-   local deterministic plans measured 1.44–3.04 s create and 1.01–2.20 s refine
-   across runs. Gzip reduced live wire responses to about 19 KB but decoded
-   payloads remain about 225–249 KB.
+   Gemini measured 7.87 s create and 6.00 s refine (above the 3 s target; earlier
+   run before the category/tag change), while current local deterministic plans
+   measured 2.17–2.77 s create and 1.19–2.44 s refine. Gzip reduced local
+   responses from 241–290 KB decoded to about 19–22 KB; decoded payloads remain
+   large.
 8. Remote GitHub Actions run was not verified in this environment; local Ruff,
-   Pytest (152 passed), ESLint, 26 Node tests and Vite build evidence stands.
+   Pytest (162 passed), ESLint, 26 Node tests and Vite build evidence stands.
 
 ## Readiness and recommended next steps
 

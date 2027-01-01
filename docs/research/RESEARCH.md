@@ -187,13 +187,14 @@ history (1.04275, n = 464, 93.3%). Full tables are in `docs/REPORT.md` and
   creator at a **₹0 spend cap** and displays "Verify before paying" until the
   manager explicitly confirms a human-review override. In the default demo
   goal (topics study + tech), 6 creators are active conflict holds.
-- **Demo flow (current trained blended model, 2,622 profiles):** v1 ₹10L plan
-  selects 14 creators, spends ₹9,98,000, predicts 577,112.5 approximate day-7
-  proxy views; refinement "Reduce budget to ₹6 lakh." produces v2 with 11
-  creators, spends ₹5,99,000, predicts 337,934.6 views (change −239,177.9),
-  drops 4 creators and adds 1; approval records revision v2 as approved.
-  Plan-level range is labelled as a plain sum of per-creator 80% bounds, not a
-  joint 80% plan interval.
+- **Demo flow (current trained blended model, 2,622 profiles, with
+  category/tag-supported creator preference):** v1 ₹10L plan selects 20
+  creators, spends ₹10,00,000, predicts 246,938.2 approximate day-7 proxy
+  views; refinement "Reduce budget to ₹6 lakh." produces v2 with 16 creators,
+  spends ₹6,00,000, predicts 161,150.5 views (change −85,787.7), drops 4
+  creators and adds none; approval records revision v2 as approved. Plan-level
+  range is labelled as a plain sum of per-creator 80% bounds, not a joint 80%
+  plan interval.
 
 ## 8. Evidence files and reproduction
 

@@ -122,8 +122,9 @@ def _build_agent_effects(
         (
             "campaign_auditor",
             "Campaign Auditor",
-            "Re-optimises without the brand-fit priority boost and without auditor review "
-            "flags or the ₹0 conflict hold; the topic relevance filter still applies.",
+            "Re-optimises without the brand-fit priority boost, category/tag support "
+            "preference, auditor review flags or the ₹0 conflict hold; the topic relevance "
+            "filter still applies.",
         ),
     ]
     current_alloc: dict[str, float] = dict(main_result.allocations_inr)
@@ -141,6 +142,7 @@ def _build_agent_effects(
                 "mandatory": entry["mandatory"],
                 "excluded": entry["excluded"],
                 "relevant": entry["relevant"],
+                "supported_by_metadata": entry.get("supported_by_metadata", True),
             }
             if agent == "trend_scout":
                 priority_weight = brand_boost * preferred_boost
@@ -150,6 +152,7 @@ def _build_agent_effects(
                 priority_weight = preferred_boost * trend_multiplier
                 predicted_views = entry["predicted_views"]
                 spend_cap = None
+                base_kwargs["supported_by_metadata"] = True
             else:
                 priority_weight = entry["priority_weight"]
                 predicted_views = max(float(entry["subscribers"]), 1.0)
@@ -571,6 +574,8 @@ class CampaignService:
             creator_id = creator["id"]
             history = influencer_intel.compare_with_history(creator, prediction)
             auditor = campaign_auditor.audit_creator(creator, parsed.priorities, campaign_topics)
+            metadata_topics = campaign_auditor.metadata_support_topics(creator, campaign_topics)
+            supported_by_metadata = not campaign_topics or bool(metadata_topics)
             rising_creator = influencer_intel.assess_rising_creator(creator)
             base_trend = match_creator_to_trend(creator)
             trend_multiplier = trend_priority_multiplier(base_trend)
@@ -687,6 +692,7 @@ class CampaignService:
                     excluded=excluded,
                     spend_cap_inr=effective_spend_cap,
                     relevant=relevant,
+                    supported_by_metadata=supported_by_metadata,
                 )
             )
             items_partial.append(
@@ -713,6 +719,8 @@ class CampaignService:
                     "mandatory": mandatory,
                     "excluded": excluded,
                     "relevant": relevant,
+                    "supported_by_metadata": supported_by_metadata,
+                    "metadata_topics": metadata_topics,
                 }
             )
 
@@ -782,15 +790,34 @@ class CampaignService:
                     )
             elif selected:
                 status = "selected"
+                topics_text = ", ".join(campaign_topics) or "none"
+                metadata_gap = (
+                    f"category '{creator.get('category_name', 'Unknown')}' and tags do not "
+                    f"indicate campaign topic(s) {topics_text}"
+                )
+                fallback_reason = (
+                    "Chosen only because the plan cannot meet its minimum creator count "
+                    "without creators whose category or tags do not support the campaign "
+                    f"topic(s); {metadata_gap}. Verify relevance before paying."
+                )
                 if creator_id in parsed.included_creators:
                     status_reason = "Mandatory inclusion by manager constraint."
                     if not entry["relevant"]:
                         status_reason += " Overrides the relevance filter."
+                    if not entry["supported_by_metadata"]:
+                        status_reason += (
+                            f" {metadata_gap[0].upper() + metadata_gap[1:]}; selected because "
+                            "the manager required this creator."
+                        )
                 elif conflict.override_applied:
                     status_reason = (
                         "Selected after the manager confirmed a human review override of the "
                         "₹0 conflict hold; original evidence remains visible."
                     )
+                    if not entry["supported_by_metadata"]:
+                        status_reason += " " + fallback_reason
+                elif not entry["supported_by_metadata"]:
+                    status_reason = fallback_reason
                 else:
                     status_reason = (
                         "Selected by the budget optimiser for high priority-weighted "
@@ -798,17 +825,34 @@ class CampaignService:
                     )
             else:
                 status = "not_selected"
-                status_reason = (
-                    "Not selected: lower priority-weighted predicted value per simulated rupee "
-                    "under the budget, relevance, max-share and minimum-creator constraints."
-                )
-                if conflict.override_applied:
+                if not entry["supported_by_metadata"]:
                     status_reason = (
-                        "Manager override applied, so the ₹0 conflict hold is lifted and the "
-                        "creator is eligible, but it is still not selected: lower "
-                        "priority-weighted predicted value per simulated rupee under the "
-                        "budget and current constraints."
+                        "Not selected: category "
+                        f"'{creator.get('category_name', 'Unknown')}' and tags do not indicate "
+                        f"campaign topic(s) {', '.join(campaign_topics) or 'none'}; the plan "
+                        "prefers creators whose category or tags support the campaign topic "
+                        "and only uses unsupported creators when needed to meet its minimum "
+                        "creator count."
                     )
+                    if conflict.override_applied:
+                        status_reason = (
+                            "Manager override applied, so the ₹0 conflict hold is lifted, but "
+                            + status_reason[0].lower()
+                            + status_reason[1:]
+                        )
+                else:
+                    status_reason = (
+                        "Not selected: lower priority-weighted predicted value per simulated "
+                        "rupee under the budget, relevance, max-share and minimum-creator "
+                        "constraints."
+                    )
+                    if conflict.override_applied:
+                        status_reason = (
+                            "Manager override applied, so the ₹0 conflict hold is lifted and "
+                            "the creator is eligible, but it is still not selected: lower "
+                            "priority-weighted predicted value per simulated rupee under the "
+                            "budget and current constraints."
+                        )
             recommendation = explanations.build_recommendation(
                 creator_id=creator_id,
                 selected=selected,
@@ -828,6 +872,7 @@ class CampaignService:
                     tags=list(creator.get("tags", [])),
                     primary_topic=primary_topic,
                     topic_confidence=float(creator.get("topic_confidence", 0.0) or 0.0),
+                    supported_by_metadata=entry["supported_by_metadata"],
                     subscribers=int(creator["subscribers"]),
                     selected=selected,
                     allocation_inr=round(result.allocations_inr.get(creator_id, 0.0), 2),
@@ -916,6 +961,17 @@ class CampaignService:
                 f"Requested at least {parsed.minimum_creators} creators, but only "
                 f"{result.effective_minimum_creators} eligible relevant creator(s) can fit "
                 "under the current budget and max-share assumption."
+            )
+        fallback_unsupported_ids = [
+            creator_id
+            for creator_id in getattr(result, "selected_unsupported_ids", [])
+            if creator_id not in set(parsed.included_creators)
+        ]
+        if fallback_unsupported_ids:
+            shortage_warnings.append(
+                f"{len(fallback_unsupported_ids)} creator(s) whose category or tags do not "
+                "support the campaign topic(s) were included only because the plan cannot "
+                "meet its minimum creator count without them."
             )
         relevance_filter_applied = bool(campaign_topics)
         relevance_filter_note = (

@@ -29,7 +29,7 @@ def test_sunscreen_sentence_builds_brief_and_plan_without_form():
     assert set(brief.topics) <= set(catalog_tags())
     assert set(brief.creator_categories) <= set(catalog_categories())
     assert "Howto & Style" in brief.creator_categories
-    assert any("Deterministic fallback" in assumption for assumption in brief.assumptions)
+    assert any("Read without AI" in assumption for assumption in brief.assumptions)
 
     revision = campaign.current_revision
     assert revision.selected_creator_ids

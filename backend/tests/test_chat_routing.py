@@ -168,7 +168,7 @@ def test_allow_gaming_creators_again_undoes_removal():
         or not item.status_reason.startswith("Excluded by manager's avoid constraint")
         for item in gaming_items
     )
-    assert set(gaming_ids).intersection(restored.current_revision.selected_creator_ids)
+    assert any(not item.supported_by_metadata for item in gaming_items)
 
     no_op = service.refine_campaign(campaign_id, "Allow gaming creators again")
     assert no_op.current_revision.version == 3
@@ -410,8 +410,10 @@ def test_question_guard_overrides_gemini_plan_change(monkeypatch):
 def test_dont_remove_gaming_creators_does_not_remove_them():
     service, campaign_id = _campaign()
     before = service.get_campaign(campaign_id)
-    gaming_ids = _gaming_ids(before)
-    assert set(gaming_ids).intersection(before.current_revision.selected_creator_ids)
+    gaming_ids = set(_gaming_ids(before))
+    gaming_items = [item for item in before.current_revision.items if item.creator_id in gaming_ids]
+    assert gaming_items
+    assert all(item.selection_status != "excluded" for item in gaming_items)
 
     reply = service.refine_campaign(campaign_id, "Don't remove gaming creators")
     assert reply.current_revision.version == 1
@@ -421,7 +423,11 @@ def test_dont_remove_gaming_creators_does_not_remove_them():
     assert (
         reply.current_revision.selected_creator_ids == before.current_revision.selected_creator_ids
     )
-    assert set(gaming_ids).intersection(reply.current_revision.selected_creator_ids)
+    assert all(
+        item.selection_status != "excluded"
+        for item in reply.current_revision.items
+        if item.creator_id in gaming_ids
+    )
     assert reply.assistant_response.route == "answer_question"
 
 

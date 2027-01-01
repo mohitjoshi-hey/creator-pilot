@@ -1606,7 +1606,7 @@ def parse_initial_sentence(sentence: str) -> ParsedIntent:
         brief.assumptions = _dedupe_limited(
             [
                 *brief.assumptions,
-                "Deterministic fallback used; AI structured parsing was unavailable.",
+                "Read without AI; AI structured parsing was unavailable.",
             ]
         )
     fallback_notice = llm.fallback_notice()

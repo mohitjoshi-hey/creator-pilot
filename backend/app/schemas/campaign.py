@@ -265,6 +265,7 @@ class CreatorPlanItem(BaseModel):
     tags: list[str]
     primary_topic: str = "other"
     topic_confidence: float = 0.0
+    supported_by_metadata: bool = True
     subscribers: int
     selected: bool
     allocation_inr: float

@@ -107,6 +107,11 @@ function CreatorRow({
                   <StatusTag tone="accent">Emerging creator to review</StatusTag>
                 </span>
               )}
+              {item.selected && item.supported_by_metadata === false && (
+                <span title={plainLanguage(item.status_reason)}>
+                  <StatusTag tone="warning">Needed for minimum count · category/tags weak</StatusTag>
+                </span>
+              )}
             </div>
             <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
               <StatusTag tone="accent">{item.primary_topic}</StatusTag>

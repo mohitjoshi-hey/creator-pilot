@@ -19,6 +19,7 @@ class OptimizerCandidate:
     excluded: bool = False
     spend_cap_inr: float | None = None
     relevant: bool = True
+    supported_by_metadata: bool = True
 
 
 @dataclass
@@ -34,6 +35,7 @@ class OptimizerResult:
     blocked_by_max_share_ids: list[str] = field(default_factory=list)
     available_candidate_count: int = 0
     effective_minimum_creators: int = 0
+    selected_unsupported_ids: list[str] = field(default_factory=list)
 
 
 def solve_campaign(
@@ -134,32 +136,62 @@ def solve_campaign(
         running_cost += price
         affordable_count += 1
     effective_minimum = min(minimum_creators, affordable_count)
+    unsupported = [c for c in available if not c.supported_by_metadata]
 
-    problem = pulp.LpProblem("creator_pilot_campaign", pulp.LpMaximize)
-    x = {
-        c.creator_id: problem.add_variable(f"select_{c.creator_id.replace('-', '_')}", cat="Binary")
-        for c in available
-    }
+    def build_problem(sense: int) -> tuple[pulp.LpProblem, dict[str, pulp.LpVariable]]:
+        problem = pulp.LpProblem("creator_pilot_campaign", sense)
+        variables = {
+            c.creator_id: problem.add_variable(
+                f"select_{c.creator_id.replace('-', '_')}", cat="Binary"
+            )
+            for c in available
+        }
+        problem.addConstraint(
+            pulp.lpSum(c.price_inr * variables[c.creator_id] for c in available) <= budget_inr,
+            name="budget",
+        )
+        if effective_minimum > 0:
+            problem.addConstraint(
+                pulp.lpSum(variables[c.creator_id] for c in available) >= effective_minimum,
+                name="minimum_creators",
+            )
+        for c in available:
+            if c.mandatory:
+                problem.addConstraint(
+                    variables[c.creator_id] == 1, name=f"mandatory_{c.creator_id}"
+                )
+            if c.spend_cap_inr is not None:
+                problem.addConstraint(
+                    c.price_inr * variables[c.creator_id] <= c.spend_cap_inr,
+                    name=f"cap_{c.creator_id}",
+                )
+        return problem, variables
+
+    max_unsupported = 0
+    if unsupported:
+        support_problem, support_x = build_problem(pulp.LpMinimize)
+        support_problem.setObjective(pulp.lpSum(support_x[c.creator_id] for c in unsupported))
+        support_result = support_problem.solve(pulp.getSolver("HiGHS", msg=False))
+        support_status = str(getattr(support_result, "status_str", "")) or str(
+            getattr(support_result, "status", "")
+        )
+        if support_status != "Optimal":
+            raise ValueError(
+                f"Optimisation could not find an optimal plan (status: {support_status})."
+            )
+        max_unsupported = round(
+            sum(float(support_x[c.creator_id].value() or 0.0) for c in unsupported)
+        )
+
+    problem, x = build_problem(pulp.LpMaximize)
     problem.setObjective(
         pulp.lpSum(c.predicted_views * c.priority_weight * x[c.creator_id] for c in available)
     )
-    problem.addConstraint(
-        pulp.lpSum(c.price_inr * x[c.creator_id] for c in available) <= budget_inr,
-        name="budget",
-    )
-    if effective_minimum > 0:
+    if unsupported:
         problem.addConstraint(
-            pulp.lpSum(x[c.creator_id] for c in available) >= effective_minimum,
-            name="minimum_creators",
+            pulp.lpSum(x[c.creator_id] for c in unsupported) <= max_unsupported,
+            name="prefer_metadata_supported_creators",
         )
-    for c in available:
-        if c.mandatory:
-            problem.addConstraint(x[c.creator_id] == 1, name=f"mandatory_{c.creator_id}")
-        if c.spend_cap_inr is not None:
-            problem.addConstraint(
-                c.price_inr * x[c.creator_id] <= c.spend_cap_inr,
-                name=f"cap_{c.creator_id}",
-            )
 
     solver = pulp.getSolver("HiGHS", msg=False)
     result = problem.solve(solver)
@@ -174,6 +206,7 @@ def solve_campaign(
     ]
     price_by_id = {c.creator_id: c.price_inr for c in available}
     score_by_id = {c.creator_id: c.predicted_views * c.priority_weight for c in available}
+    supported_by_id = {c.creator_id: c.supported_by_metadata for c in available}
     selected_sorted = sorted(
         selected_ids,
         key=lambda cid: (price_by_id[cid], score_by_id[cid]),
@@ -193,4 +226,5 @@ def solve_campaign(
         blocked_by_max_share_ids=blocked_by_max_share_ids,
         available_candidate_count=len(available),
         effective_minimum_creators=effective_minimum,
+        selected_unsupported_ids=[cid for cid in selected_sorted if not supported_by_id[cid]],
     )

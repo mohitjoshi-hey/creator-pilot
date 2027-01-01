@@ -295,7 +295,7 @@ export function PlannerPage({
             <StatusTag tone={campaign.parsed.brief_source === 'ai' ? 'accent' : 'neutral'}>
               {campaign.parsed.brief_source === 'ai'
                 ? 'AI understood brief'
-                : 'Fallback understood brief'}
+                : 'Brief understood without AI'}
             </StatusTag>
           }
         />

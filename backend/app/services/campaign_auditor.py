@@ -21,6 +21,23 @@ def classify_content(creator: dict[str, Any]) -> str:
     return f"{base} · topic: {topic} (confidence {confidence:.2f})"
 
 
+def metadata_support_topics(
+    creator: dict[str, Any], campaign_topics: list[str] | None
+) -> list[str]:
+    """Return campaign topics supported by the creator's category or tags."""
+    topics = [str(item) for item in (campaign_topics or []) if str(item).strip()]
+    if not topics:
+        return []
+    metadata_parts = [
+        str(creator.get("category_name", "Unknown")),
+        *[str(tag) for tag in creator.get("tags", [])],
+    ]
+    metadata_topics = topics_from_catalog_tags(metadata_parts) | topics_from_text(
+        " ".join(metadata_parts)
+    )
+    return [item for item in topics if item in metadata_topics]
+
+
 def assess_brand_relevance(
     creator: dict[str, Any],
     priorities: list[str],
@@ -32,11 +49,7 @@ def assess_brand_relevance(
     if topics:
         if topic in topics:
             category = str(creator.get("category_name", "Unknown"))
-            metadata_parts = [category, *[str(tag) for tag in creator.get("tags", [])]]
-            metadata_topics = topics_from_catalog_tags(metadata_parts) | topics_from_text(
-                " ".join(metadata_parts)
-            )
-            matched_metadata = [item for item in topics if item in metadata_topics]
+            matched_metadata = metadata_support_topics(creator, topics)
             if matched_metadata:
                 score = round(min(1.0, 0.7 + 0.3 * confidence), 2)
                 reason = (

@@ -141,8 +141,8 @@ modified for this milestone.
 
 ## 5. Tests performed
 
-- **Backend tests (current repository after Prompt 6):**
-  `DATABASE_URL=:memory: backend/.venv/bin/python -m pytest -q` — `152 passed`.
+- **Backend tests (current repository after the category/tag fit change):**
+  `DATABASE_URL=:memory: backend/.venv/bin/python -m pytest -q` — `162 passed`.
 - The browser interaction checks below were run during the original frontend
   refinement milestone against that milestone's backend; Prompt 6 later added
   targeted headless Chrome click checks for creator search, conflict override,

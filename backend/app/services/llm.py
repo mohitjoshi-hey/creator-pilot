@@ -20,9 +20,7 @@ DEFAULT_GEMINI_TIMEOUT_MS = 6000
 # the HTTP deadline at least that high for background cleanup, while the helper
 # below enforces the much shorter user-facing timeout in a daemon thread.
 MIN_HTTP_TIMEOUT_MS = 10_000
-QUOTA_FALLBACK_NOTICE = (
-    "Gemini free-tier limit reached. Showing the deterministic fallback for this reply."
-)
+QUOTA_FALLBACK_NOTICE = "Gemini free-tier limit reached. Showing a reply written without AI."
 DEFAULT_QUOTA_COOLDOWN_SECONDS = 60.0
 _quota_limited_until = 0.0
 
@@ -133,7 +131,7 @@ def _mark_quota_limited(action: str, exc: Exception) -> None:
     _quota_limited_until = time.monotonic() + cooldown
     _log_failure(action, exc)
     logger.warning(
-        "Gemini free-tier limit reached; deterministic fallback active for %.0fs", cooldown
+        "Gemini free-tier limit reached; reply written without AI active for %.0fs", cooldown
     )
 
 
