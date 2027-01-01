@@ -6,6 +6,7 @@ import math
 import re
 from typing import Any
 
+from app.core.formatting import example_allowances, examples_phrase, format_inr
 from app.schemas.campaign import CampaignBrief, CreatorPlanItem, PlanRevision
 
 CREATOR_ID_RE = re.compile(r"\bCP-\d{3,5}\b", re.I)
@@ -170,7 +171,7 @@ def _fallback_item_answer(
             f"The model predicts {item.predicted_views:,.0f} views as an "
             f"{item.prediction.target_label} (80% interval {item.lower_views:,.0f}–"
             f"{item.upper_views:,.0f}) for a {item.pricing_label} allocation of "
-            f"₹{item.allocation_inr:,.0f}. {item.status_reason} "
+            f"{format_inr(item.allocation_inr)}. {item.status_reason} "
             f"Brand relevance is {item.auditor.brand_relevance:.2f}."
         )
         if item.auditor.brand_relevance_reasons:
@@ -183,8 +184,9 @@ def _fallback_item_answer(
     if item.selected and asks_not:
         text = (
             f"{item.creator_id} is actually selected in revision v{revision.version} with a "
-            f"{item.pricing_label} allocation of ₹{item.allocation_inr:,.0f}. It was kept because "
-            f"its priority-weighted predicted value within budget was higher than unselected "
+            f"{item.pricing_label} allocation of {format_inr(item.allocation_inr)}. "
+            "It was kept because its priority-weighted predicted value within budget was higher "
+            "than unselected "
             f"alternatives."
         )
         if item.auditor.flags:
@@ -196,7 +198,7 @@ def _fallback_item_answer(
         f"Its predicted outcome is {item.predicted_views:,.0f} views "
         f"({item.prediction.target_label}; 80% interval {item.lower_views:,.0f}–"
         f"{item.upper_views:,.0f}) at a {item.pricing_label} price of "
-        f"₹{item.simulated_price_inr:,.0f}."
+        f"{format_inr(item.simulated_price_inr)}."
     )
     if why_not and why_not.substitution:
         text += f" {why_not.substitution}"
@@ -300,9 +302,9 @@ def build_question_answer(
             "pricing_label": revision.pricing_label,
         }
         fallback = (
-            f"Revision v{revision.version} uses ₹{revision.allocated_inr:,.0f} of its "
-            f"₹{revision.budget_inr:,.0f} budget ({allocated_pct:.1f}%), leaving "
-            f"₹{revision.remaining_inr:,.0f} unallocated. Allocation figures are "
+            f"Revision v{revision.version} uses {format_inr(revision.allocated_inr)} of its "
+            f"{format_inr(revision.budget_inr)} budget ({allocated_pct:.1f}%), leaving "
+            f"{format_inr(revision.remaining_inr)} unallocated. Allocation figures are "
             f"{revision.pricing_label}."
         )
         return context, fallback, target_id
@@ -332,8 +334,8 @@ def build_question_answer(
     target_label = context["revision"]["target_label"] or "APPROXIMATE DAY-7 PROXY"
     fallback = (
         f"Revision v{revision.version} selects {len(selected_items)} creators with "
-        f"₹{revision.allocated_inr:,.0f} {revision.pricing_label} allocation against a "
-        f"₹{revision.budget_inr:,.0f} budget. Predicted reach is "
+        f"{format_inr(revision.allocated_inr)} {revision.pricing_label} allocation against a "
+        f"{format_inr(revision.budget_inr)} budget. Predicted reach is "
         f"{revision.predicted_total_views:,.0f} views "
         f"(plain sum of per-creator 80% bounds {revision.lower_total_views:,.0f}–"
         f"{revision.upper_total_views:,.0f}, not a joint 80% plan interval; "
@@ -342,7 +344,7 @@ def build_question_answer(
     if top is not None:
         fallback += (
             f" The largest selected creator by predicted reach is {top.creator_id}: "
-            f"{top.predicted_views:,.0f} views at ₹{top.allocation_inr:,.0f} "
+            f"{top.predicted_views:,.0f} views at {format_inr(top.allocation_inr)} "
             f"{top.pricing_label} allocation."
         )
     return context, fallback, target_id
@@ -350,12 +352,6 @@ def build_question_answer(
 
 def _bounded_examples(ids: list[str], limit: int = 5) -> tuple[int, list[str]]:
     return len(ids), ids[:limit]
-
-
-def _more_not_listed(total: int, shown: int) -> str:
-    if total <= shown:
-        return ""
-    return f" ({total - shown} more not listed)"
 
 
 def build_change_context(
@@ -367,12 +363,12 @@ def build_change_context(
 ) -> tuple[dict[str, Any], str]:
     given_up = current.explanations.what_was_given_up
     avoided_count = len(avoided_creator_ids)
-    example_budget = 5
-    avoided_examples = avoided_creator_ids[:example_budget]
-    example_budget -= len(avoided_examples)
-    dropped_examples = given_up.dropped_creators[: max(0, example_budget)]
-    example_budget -= len(dropped_examples)
-    added_examples = given_up.added_creators[: max(0, example_budget)]
+    avoided_allowance, dropped_allowance, added_allowance = example_allowances(
+        [avoided_count, given_up.dropped_count, given_up.added_count]
+    )
+    avoided_examples = avoided_creator_ids[:avoided_allowance]
+    dropped_examples = given_up.dropped_creators[:dropped_allowance]
+    added_examples = given_up.added_creators[:added_allowance]
     given_up_context = given_up.model_dump(mode="json")
     given_up_context["dropped_creators"] = dropped_examples
     given_up_context["added_creators"] = added_examples
@@ -397,39 +393,35 @@ def build_change_context(
     if changes:
         parts.append(" ".join(changes))
     if avoided_count:
-        example_text = ", ".join(avoided_examples)
         parts.append(
-            f"Excluded by the avoid constraint: {avoided_count} creator(s)"
-            + (f"; examples: {example_text}" if example_text else "")
+            f"Excluded by the avoid constraint: {avoided_count} creator(s); "
+            + examples_phrase(avoided_count, avoided_examples)
             + "."
-            + _more_not_listed(avoided_count, len(avoided_examples))
         )
     if given_up.dropped_count:
-        dropped_text = ", ".join(
-            f"{entry['creator_id']} (₹{float(entry['allocation_inr']):,.0f} SIMULATED)"
+        dropped_text = [
+            f"{entry['creator_id']} ({format_inr(float(entry['allocation_inr']))} SIMULATED)"
             for entry in dropped_examples
-        )
+        ]
         parts.append(
-            f"Dropped from selection: {given_up.dropped_count} creator(s)"
-            + (f"; examples: {dropped_text}" if dropped_text else "")
+            f"Dropped from selection: {given_up.dropped_count} creator(s); "
+            + examples_phrase(given_up.dropped_count, dropped_text)
             + "."
-            + _more_not_listed(given_up.dropped_count, len(dropped_examples))
         )
     if given_up.added_count:
-        added_text = ", ".join(
-            f"{entry['creator_id']} (₹{float(entry['allocation_inr']):,.0f} SIMULATED)"
+        added_text = [
+            f"{entry['creator_id']} ({format_inr(float(entry['allocation_inr']))} SIMULATED)"
             for entry in added_examples
-        )
+        ]
         parts.append(
-            f"Added to selection: {given_up.added_count} creator(s)"
-            + (f"; examples: {added_text}" if added_text else "")
+            f"Added to selection: {given_up.added_count} creator(s); "
+            + examples_phrase(given_up.added_count, added_text)
             + "."
-            + _more_not_listed(given_up.added_count, len(added_examples))
         )
     parts.append(
         f"Revision v{current.version} selects {len(current.selected_creator_ids)} creators "
-        f"with ₹{current.allocated_inr:,.0f} {current.pricing_label} allocation against a "
-        f"₹{current.budget_inr:,.0f} budget, predicting {current.predicted_total_views:,.0f} "
+        f"with {format_inr(current.allocated_inr)} {current.pricing_label} allocation against a "
+        f"{format_inr(current.budget_inr)} budget, predicting {current.predicted_total_views:,.0f} "
         f"views on an {context['revision']['target_label'] or 'APPROXIMATE DAY-7 PROXY'} "
         f"(plain sum of per-creator 80% bounds {current.lower_total_views:,.0f}–"
         f"{current.upper_total_views:,.0f}; not a joint 80% plan interval)."
@@ -441,10 +433,11 @@ def build_hypothetical_context(
     current: PlanRevision, hypothetical: PlanRevision, budget_inr: float
 ) -> tuple[dict[str, Any], str]:
     given_up = hypothetical.explanations.what_was_given_up
-    example_budget = 5
-    dropped_examples = given_up.dropped_creators[:example_budget]
-    example_budget -= len(dropped_examples)
-    added_examples = given_up.added_creators[: max(0, example_budget)]
+    dropped_allowance, added_allowance = example_allowances(
+        [given_up.dropped_count, given_up.added_count]
+    )
+    dropped_examples = given_up.dropped_creators[:dropped_allowance]
+    added_examples = given_up.added_creators[:added_allowance]
     given_up_context = given_up.model_dump(mode="json")
     given_up_context["dropped_creators"] = dropped_examples
     given_up_context["added_creators"] = added_examples
@@ -464,35 +457,32 @@ def build_hypothetical_context(
         ],
     }
     fallback = (
-        f"Hypothetical only: with a budget of ₹{budget_inr:,.0f}, the optimiser would select "
+        f"Hypothetical only: with a budget of {format_inr(budget_inr)}, the optimiser would select "
         f"{len(hypothetical.selected_creator_ids)} creators with a "
-        f"₹{hypothetical.allocated_inr:,.0f} {hypothetical.pricing_label} allocation and predict "
+        f"{format_inr(hypothetical.allocated_inr)} {hypothetical.pricing_label} allocation and "
+        "predict "
         f"{hypothetical.predicted_total_views:,.0f} views (plain sum of per-creator 80% "
         f"bounds {hypothetical.lower_total_views:,.0f}–"
         f"{hypothetical.upper_total_views:,.0f}, not a joint 80% plan interval; "
         "approximate day-7 proxy). "
     )
     if given_up.dropped_count:
-        dropped_text = ", ".join(str(entry["creator_id"]) for entry in dropped_examples)
+        dropped_text = [str(entry["creator_id"]) for entry in dropped_examples]
         fallback += (
-            f"Dropped in this hypothetical: {given_up.dropped_count} creator(s)"
-            + (f"; examples: {dropped_text}" if dropped_text else "")
-            + "."
-            + _more_not_listed(given_up.dropped_count, len(dropped_examples))
-            + " "
+            f"Dropped in this hypothetical: {given_up.dropped_count} creator(s); "
+            + examples_phrase(given_up.dropped_count, dropped_text)
+            + ". "
         )
     if given_up.added_count:
-        added_text = ", ".join(str(entry["creator_id"]) for entry in added_examples)
+        added_text = [str(entry["creator_id"]) for entry in added_examples]
         fallback += (
-            f"Added in this hypothetical: {given_up.added_count} creator(s)"
-            + (f"; examples: {added_text}" if added_text else "")
-            + "."
-            + _more_not_listed(given_up.added_count, len(added_examples))
-            + " "
+            f"Added in this hypothetical: {given_up.added_count} creator(s); "
+            + examples_phrase(given_up.added_count, added_text)
+            + ". "
         )
     fallback += (
         f"The saved plan is unchanged at revision v{current.version} with a "
-        f"₹{current.budget_inr:,.0f} budget."
+        f"{format_inr(current.budget_inr)} budget."
     )
     return context, fallback
 
@@ -565,7 +555,7 @@ def build_go_live_what_if_context(
     parts.append(
         f"If the go-live moved to {hypothetical_date}, the same selected creators remain "
         f"({len(current.selected_creator_ids)} creators with a "
-        f"₹{current.allocated_inr:,.0f} {current.pricing_label} allocation); no creator or "
+        f"{format_inr(current.allocated_inr)} {current.pricing_label} allocation); no creator or "
         "budget allocation changes automatically."
     )
     current_lines = timing_lines(current_assessments, list(current.go_live.warnings))
@@ -610,8 +600,8 @@ def build_approval_context(
         fallback = (
             f"Revision v{revision.version} is ready for approval: "
             f"{len(revision.selected_creator_ids)} selected creators, "
-            f"₹{revision.allocated_inr:,.0f} {revision.pricing_label} allocation against a "
-            f"₹{revision.budget_inr:,.0f} budget, and {revision.predicted_total_views:,.0f} "
+            f"{format_inr(revision.allocated_inr)} {revision.pricing_label} allocation against a "
+            f"{format_inr(revision.budget_inr)} budget, and {revision.predicted_total_views:,.0f} "
             f"predicted views (plain sum of per-creator 80% bounds "
             f"{revision.lower_total_views:,.0f}–{revision.upper_total_views:,.0f}, not a joint "
             f"80% plan interval; approximate day-7 proxy). Chat messages cannot approve this "

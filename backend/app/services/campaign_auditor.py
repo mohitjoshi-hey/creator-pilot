@@ -9,6 +9,7 @@ from typing import Any
 
 from app.schemas.campaign import AuditorOut
 from app.services.intent_parser import PRIORITY_KEYWORDS, keyword_matches
+from app.services.topics import topics_from_catalog_tags, topics_from_text
 
 
 def classify_content(creator: dict[str, Any]) -> str:
@@ -30,11 +31,26 @@ def assess_brand_relevance(
     topics = [str(item) for item in (campaign_topics or []) if str(item).strip()]
     if topics:
         if topic in topics:
-            score = round(min(1.0, 0.7 + 0.3 * confidence), 2)
-            reason = (
-                f"Brand fit: primary topic '{topic}' matches campaign topic(s) "
-                f"{', '.join(topics)} (topic confidence {confidence:.0%})."
+            category = str(creator.get("category_name", "Unknown"))
+            metadata_parts = [category, *[str(tag) for tag in creator.get("tags", [])]]
+            metadata_topics = topics_from_catalog_tags(metadata_parts) | topics_from_text(
+                " ".join(metadata_parts)
             )
+            matched_metadata = [item for item in topics if item in metadata_topics]
+            if matched_metadata:
+                score = round(min(1.0, 0.7 + 0.3 * confidence), 2)
+                reason = (
+                    f"Brand fit: primary topic '{topic}' matches campaign topic(s) "
+                    f"{', '.join(topics)} and category/tags support "
+                    f"{', '.join(matched_metadata)} (topic confidence {confidence:.0%})."
+                )
+            else:
+                score = round(min(0.65, 0.45 + 0.2 * confidence), 2)
+                reason = (
+                    f"Brand fit: primary topic '{topic}' matches campaign topic(s) "
+                    f"{', '.join(topics)}, but category '{category}' and tags do not "
+                    f"indicate those topics (topic confidence {confidence:.0%})."
+                )
             return score, [reason], reason
         score = round(min(0.25, 0.1 + 0.15 * confidence), 2)
         reason = (

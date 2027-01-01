@@ -167,7 +167,7 @@ def test_include_held_creator_with_budget_change_applies_budget_and_explains_hol
     assert "held out" in message.lower()
     assert "₹0" in message
     assert "verify before paying" in message.lower()
-    assert "600,000" in message
+    assert "6,00,000" in message
     updated_held = next(
         item for item in reply.current_revision.items if item.creator_id == held.creator_id
     )

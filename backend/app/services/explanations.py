@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from app.core.formatting import example_allowances, examples_phrase, format_inr
 from app.schemas.campaign import (
     AuditorOut,
     ConflictOut,
@@ -17,12 +18,6 @@ from app.schemas.campaign import (
 )
 
 MAX_LISTED_EXAMPLES = 5
-
-
-def _examples_suffix(count: int, shown_ids: list[str]) -> str:
-    if count <= len(shown_ids):
-        return ""
-    return f" {count - len(shown_ids)} more not listed."
 
 
 def build_why_not(
@@ -55,8 +50,8 @@ def build_why_not(
             )
         elif item.simulated_price_inr > budget_inr:
             reason = (
-                f"Simulated price ₹{item.simulated_price_inr:,.0f} exceeds the entire "
-                f"campaign budget ₹{budget_inr:,.0f}."
+                f"Simulated price {format_inr(item.simulated_price_inr)} exceeds the entire "
+                f"campaign budget {format_inr(budget_inr)}."
             )
         else:
             over = max(0.0, total_allocated_inr + item.simulated_price_inr - budget_inr)
@@ -65,7 +60,7 @@ def build_why_not(
                 "priority-weighted predicted views per rupee."
             )
             if over > 0:
-                reason += f" Adding it would require about ₹{over:,.0f} more budget."
+                reason += f" Adding it would require about {format_inr(over)} more budget."
             if lowest_selected is not None:
                 delta_views = item.predicted_views - lowest_selected.predicted_views
                 substitution = (
@@ -129,10 +124,11 @@ def build_given_up(
     views_delta = 0.0
     if previous_revision is None:
         summary = (
-            f"Initial allocation spends ₹{total_allocated_inr:,.0f} of ₹{budget_inr:,.0f} "
-            f"on {len(selected)} creators. The main trade-off is budget concentration: "
-            f"{len(unselected)} creators were left out; top alternatives are listed below. "
-            f"Remaining budget ₹{max(0.0, budget_inr - total_allocated_inr):,.0f} is not spent."
+            f"Initial allocation spends {format_inr(total_allocated_inr)} of "
+            f"{format_inr(budget_inr)} on {len(selected)} creators. The main trade-off is budget "
+            f"concentration: {len(unselected)} creators were left out; top alternatives are listed "
+            f"below. Remaining budget {format_inr(max(0.0, budget_inr - total_allocated_inr))} "
+            "is not spent."
         )
     else:
         prev_selected = {item.creator_id: item for item in previous_revision.items if item.selected}
@@ -163,31 +159,25 @@ def build_given_up(
         if abs(budget_delta) > 1e-9:
             verb = "reduced" if budget_delta < 0 else "increased"
             parts.append(
-                f"Budget {verb} by ₹{abs(budget_delta):,.0f} "
-                f"(₹{previous_revision.budget_inr:,.0f} → ₹{budget_inr:,.0f})."
+                f"Budget {verb} by {format_inr(abs(budget_delta))} "
+                f"({format_inr(previous_revision.budget_inr)} → {format_inr(budget_inr)})."
             )
-        dropped_examples = dropped_all[:MAX_LISTED_EXAMPLES]
-        remaining_examples = MAX_LISTED_EXAMPLES - len(dropped_examples)
-        added_examples = added_all[: max(0, remaining_examples)]
+        dropped_allowance, added_allowance = example_allowances(
+            [len(dropped_all), len(added_all)], MAX_LISTED_EXAMPLES
+        )
+        dropped_examples = dropped_all[:dropped_allowance]
+        added_examples = added_all[:added_allowance]
         if dropped_all:
-            dropped_text = ", ".join(
-                f"{d['creator_id']} (₹{d['allocation_inr']:,.0f})" for d in dropped_examples
-            )
             parts.append(
-                f"Sacrificed {len(dropped_all)} creator(s)"
-                + (f"; examples: {dropped_text}" if dropped_text else "")
+                f"Sacrificed {len(dropped_all)} creator(s); "
+                + examples_phrase(len(dropped_all), [d["creator_id"] for d in dropped_examples])
                 + "."
-                + _examples_suffix(len(dropped_all), [d["creator_id"] for d in dropped_examples])
             )
         if added_all:
-            added_text = ", ".join(
-                f"{a['creator_id']} (₹{a['allocation_inr']:,.0f})" for a in added_examples
-            )
             parts.append(
-                f"Added {len(added_all)} creator(s)"
-                + (f"; examples: {added_text}" if added_text else "")
+                f"Added {len(added_all)} creator(s); "
+                + examples_phrase(len(added_all), [a["creator_id"] for a in added_examples])
                 + "."
-                + _examples_suffix(len(added_all), [a["creator_id"] for a in added_examples])
             )
         if not dropped_all and not added_all:
             parts.append("Selected creator set unchanged; only constraints/explanations changed.")
@@ -242,28 +232,24 @@ def build_could_prove_wrong(
         evidence.append(
             f"If {item.creator_id} delivers fewer than its 80% lower bound of "
             f"{item.lower_views:,.0f} views (approximate day-7 proxy), the case for its "
-            f"₹{item.allocation_inr:,.0f} simulated allocation weakens."
+            f"{format_inr(item.allocation_inr)} simulated allocation weakens."
         )
     insufficient = [item.creator_id for item in selected if not item.history.sufficient_history]
     if insufficient:
         examples = insufficient[:MAX_LISTED_EXAMPLES]
         evidence.append(
-            f"Insufficient creator history for {len(insufficient)} selected creator(s); examples: "
-            + ", ".join(examples)
-            + "."
-            + _examples_suffix(len(insufficient), examples)
-            + " If those creators underperform comparable creators with "
+            f"Insufficient creator history for {len(insufficient)} selected creator(s); "
+            + examples_phrase(len(insufficient), examples)
+            + ". If those creators underperform comparable creators with "
             "≥3 completed earlier videos, the metadata-only predictions would be challenged."
         )
     flagged = [item.creator_id for item in selected if item.auditor.review_required]
     if flagged:
         examples = flagged[:MAX_LISTED_EXAMPLES]
         evidence.append(
-            f"Human review of unusual patterns for {len(flagged)} selected creator(s); examples: "
-            + ", ".join(examples)
-            + "."
-            + _examples_suffix(len(flagged), examples)
-            + " Review could confirm or clear the flags; confirmation would change the allocation."
+            f"Human review of unusual patterns for {len(flagged)} selected creator(s); "
+            + examples_phrase(len(flagged), examples)
+            + ". Review could confirm or clear the flags; confirmation would change the allocation."
         )
     evidence.append(
         f"Trend Scout uses Wikipedia pageview attention as a proxy as of {as_of_date}. "

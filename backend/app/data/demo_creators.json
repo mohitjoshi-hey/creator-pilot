@@ -1,6 +1,6 @@
 {
   "as_of_date": "2024-12-10",
-  "source_note": "Aggregate features for every eligible Candidate B test-period creator (2024-11-30 to 2024-12-04). Names, titles and raw IDs removed; creator IDs are sequential pseudonyms assigned after deterministic shuffling. View-based history only includes completed approximate day-7 windows before the as-of date. Topics use offline keyword rules on video titles, then optional Gemini batches for low-confidence creators through a split sandbox export and outside-sandbox label workflow; only labels and confidence are stored.",
+  "source_note": "Aggregate features for every eligible fixed-age YouTube dataset test-period creator (2024-11-30 to 2024-12-04). Names, titles and raw IDs removed; creator IDs are sequential pseudonyms assigned after deterministic shuffling. View-based history only includes completed approximate day-7 windows before the as-of date. Topics use offline keyword rules on video titles, then optional Gemini batches for low-confidence creators through a split sandbox export and outside-sandbox label workflow; only labels and confidence are stored.",
   "topic_classification": {
     "fixed_topics": [
       "skincare",

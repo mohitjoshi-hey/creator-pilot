@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 
 import pulp
 
+from app.core.formatting import format_inr
+
 
 @dataclass
 class OptimizerCandidate:
@@ -98,7 +100,8 @@ def solve_campaign(
     mandatory_cost = sum(c.price_inr for c in relevant_active if c.mandatory)
     if mandatory_cost > budget_inr + 1e-9:
         raise ValueError(
-            f"Mandatory creators cost ₹{mandatory_cost:,.0f}, exceeding budget ₹{budget_inr:,.0f}."
+            f"Mandatory creators cost {format_inr(mandatory_cost)}, exceeding budget "
+            f"{format_inr(budget_inr)}."
         )
 
     available = [
