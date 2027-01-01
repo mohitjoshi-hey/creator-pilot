@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import {
   approveCampaign,
   createCampaign,
@@ -10,9 +10,15 @@ import {
 import { AppShell } from './components/AppShell'
 import { CampaignRequired } from './components/CampaignRequired'
 import { ConversationPanel } from './components/ConversationPanel'
-import { LoadingState } from './components/ui'
+import { Alert, LoadingState } from './components/ui'
 import type { CampaignOut, HealthOut } from './types'
 import { useAppRouter, type RouteId } from './lib/router'
+import { EXPIRED_CAMPAIGN_MESSAGE, isNotFoundError } from './lib/savedCampaign'
+import {
+  isServerSlow,
+  subscribeToSlowRequests,
+  WAKE_MESSAGE,
+} from './lib/requestStatus'
 import { CreatorsPage } from './pages/CreatorsPage'
 import { HistoryPage } from './pages/HistoryPage'
 import { InsightsPage } from './pages/InsightsPage'
@@ -63,6 +69,8 @@ export default function App() {
   const [loading, setLoading] = useState(false)
   const [pendingAction, setPendingAction] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [expiredNotice, setExpiredNotice] = useState<string | null>(null)
+  const serverSlow = useSyncExternalStore(subscribeToSlowRequests, isServerSlow)
 
   useEffect(() => {
     let cancelled = false
@@ -86,10 +94,19 @@ export default function App() {
         if (!cancelled) {
           setCampaign(value)
           setSentence(value.parsed.original_sentence || DEMO_SENTENCE)
+          setExpiredNotice(null)
         }
       })
-      .catch(() => {
-        if (!cancelled) storeCampaignId(null)
+      .catch((err: unknown) => {
+        if (cancelled) return
+        if (isNotFoundError(err)) {
+          storeCampaignId(null)
+          setExpiredNotice(EXPIRED_CAMPAIGN_MESSAGE)
+        } else {
+          setError(
+            'Could not load your saved plan right now. Your saved plan is kept; check your connection and try again.',
+          )
+        }
       })
       .finally(() => {
         if (!cancelled) setRestoring(false)
@@ -132,6 +149,7 @@ export default function App() {
         storeCampaignId(result.campaign_id)
         setSentence(result.parsed.original_sentence || sentence)
         setRefinement('')
+        setExpiredNotice(null)
         navigate('planner')
       },
     )
@@ -262,6 +280,16 @@ export default function App() {
       onNavigate={handleNavigate}
       conversation={conversation}
     >
+      {serverSlow && (
+        <Alert tone="info" className="mb-5">
+          {WAKE_MESSAGE}
+        </Alert>
+      )}
+      {expiredNotice && (
+        <Alert tone="warning" title="Saved plan expired" className="mb-5">
+          {expiredNotice}
+        </Alert>
+      )}
       {content}
     </AppShell>
   )

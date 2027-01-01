@@ -1,9 +1,24 @@
 import axios from 'axios'
 import type { CampaignOut, CreatorSearchResponse, HealthOut } from './types'
+import { beginRequest, endRequest, REQUEST_TIMEOUT_MS } from './lib/requestStatus'
 
 const baseURL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000'
 
-const client = axios.create({ baseURL, timeout: 30000 })
+const client = axios.create({ baseURL, timeout: REQUEST_TIMEOUT_MS })
+client.interceptors.request.use((config) => {
+  beginRequest()
+  return config
+})
+client.interceptors.response.use(
+  (response) => {
+    endRequest()
+    return response
+  },
+  (error: unknown) => {
+    endRequest()
+    return Promise.reject(error)
+  },
+)
 
 export async function fetchHealth(): Promise<HealthOut> {
   const response = await client.get<HealthOut>('/health')
