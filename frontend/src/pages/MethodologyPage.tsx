@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { AlertTriangle, BookOpen, ShieldCheck } from 'lucide-react'
 import type { CampaignOut, HealthOut } from '../types'
 import {
@@ -16,13 +17,24 @@ function Section({
   children,
 }: {
   title: string
-  children: React.ReactNode
+  children: ReactNode
 }) {
   return (
     <section className="border-t border-slate-200 pt-6">
       <h2 className="text-base font-semibold tracking-[-0.01em] text-slate-950">{title}</h2>
       <div className="mt-3 space-y-3 text-sm leading-6 text-slate-600">{children}</div>
     </section>
+  )
+}
+
+function ShowDetails({ children }: { children: ReactNode }) {
+  return (
+    <details className="rounded-md border border-slate-200 bg-slate-50 px-4 py-3">
+      <summary className="cursor-pointer text-xs font-medium text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/50">
+        Show details
+      </summary>
+      <div className="mt-3 space-y-3 text-sm leading-6 text-slate-600">{children}</div>
+    </details>
   )
 }
 
@@ -62,6 +74,10 @@ export function MethodologyPage({
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
               <div>
                 <h2 className="text-sm font-semibold text-slate-950">Important disclosures</h2>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  <StatusTag tone="accent">APPROXIMATE DAY-7 PROXY</StatusTag>
+                  <StatusTag tone="warning">SIMULATED prices</StatusTag>
+                </div>
                 <ul className="mt-2 list-disc space-y-1.5 pl-4 text-sm leading-6 text-slate-700">
                   <li>{ESTIMATE_DISCLOSURE}</li>
                   <li>{PRICING_DISCLOSURE}</li>
@@ -106,73 +122,89 @@ export function MethodologyPage({
             <p>
               <span className="font-medium text-slate-900">Target.</span> The dataset has no
               upload timestamp, so the target is views at calendar day 6 after the first observed
-              reading — an approximate day-7 proxy with roughly ±1 day age uncertainty. It is
-              never described as verified day-7 views. It is not a guarantee of future campaign
+              reading — an APPROXIMATE DAY-7 PROXY with roughly ±1 day age uncertainty. It is
+              never described as verified day-7 views and is not a guarantee of future campaign
               performance.
             </p>
             <p>
-              <span className="font-medium text-slate-900">Model.</span> The base model is a
-              gradient-boosted tree model trained on chronological train/validation/test splits
-              with gaps between periods and no future information in features. Inputs are subscriber count,
-              video duration, missing-duration flag, category, title length and title word count.
-              Title text is not used, and target views or same-period sibling outcomes are
-              excluded. Subscriber counts were captured in the same crawl as the first view
-              reading, after upload — a documented temporal limitation.
-            </p>
-            <p>
-              <span className="font-medium text-slate-900">History-aware blend.</span> When a
-              creator has completed earlier outcomes, the model estimate is combined with the mean of up to five recent earlier outcomes using a 40% weight on
-              the creator's recent average and 60% on the model estimate; with zero
-              usable history the model estimate is used alone. Fewer than three completed earlier
-              outcomes is treated as limited or insufficient history.
+              <span className="font-medium text-slate-900">Model.</span> A gradient-boosted tree
+              model is trained on chronological train/validation/test splits with gaps between
+              periods and no future information in features.
             </p>
             <p>
               <span className="font-medium text-slate-900">Uncertainty range.</span> The 80%
-              prediction interval uses a calibration step that measures historical error sizes. It describes
-              uncertainty for a single creator estimate; the campaign total range shown in the app is a plain sum
-              of per-creator bounds, not a joint 80% campaign interval. Interval coverage varies
-              by how much history is available.
+              prediction interval uses a calibration step that measures historical error sizes. It
+              describes uncertainty for a single creator estimate; the campaign total range shown
+              in the app is a plain sum of per-creator bounds, not a joint 80% campaign interval.
             </p>
-            <div className="rounded-md border border-slate-200 bg-slate-50 p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold text-slate-900">
-                  Measured evaluation summary
-                </h3>
-                <StatusTag tone="neutral">Temporal test · n = 5,954</StatusTag>
-              </div>
-              <dl className="mt-3 text-sm">
-                <EvalRow
-                  label="Average error (log-scaled), blended model vs recent-creator-average baseline"
-                  value="1.376 vs 1.571"
-                />
-                <EvalRow label="Typical error size (log-scaled), blended model" value="1.764" />
-                <EvalRow label="80% interval coverage overall" value="83.0%" />
-                <EvalRow
-                  label="Coverage: no usable history · 1–2 earlier outcomes · ≥3 earlier outcomes"
-                  value="78.4% · 91.0% · 88.0%"
-                />
-                <EvalRow
-                  label="Average error with no usable history (n = 3,385)"
-                  value="1.523"
-                />
-                <EvalRow
-                  label="Average error with 1–2 earlier outcomes: blended vs recent-average"
-                  value="1.118 vs 1.035 (baseline better)"
-                />
-                <EvalRow
-                  label="Average error with ≥3 earlier outcomes: blended vs recent-average"
-                  value="1.221 vs 1.258"
-                />
-              </dl>
-              <p className="mt-3 text-xs leading-5 text-slate-500">
-                Overall error is high because this is an approximate proxy task with wide
-                view-count dispersion. The blend was fixed before the final test run using a small
-                calibration set; it loses to the simple recent-average baseline for creators with
-                only 1–2 earlier outcomes, and calibration coverage is not equal across history
-                groups. A fixed-sample language-model guessing baseline (n = 60) had average error 1.729
-                versus 1.341 for the blended model on the same sample.
+            <p>
+              <span className="font-medium text-slate-900">Measured evaluation summary.</span>{' '}
+              Temporal test n = 5,954: blended model average error 1.376 vs 1.571 for the
+              recent-creator-average baseline overall, with 80% interval coverage 83.0%. For
+              creators with 1–2 earlier outcomes the recent-average baseline is better (1.118 vs
+              1.035).
+            </p>
+            <ShowDetails>
+              <p>
+                <span className="font-medium text-slate-900">Model detail.</span> Inputs are
+                subscriber count, video duration, missing-duration flag, category, title length and
+                title word count. Title text is not used, and target views or same-period sibling
+                outcomes are excluded. Subscriber counts were captured in the same crawl as the
+                first view reading, after upload — a documented temporal limitation.
               </p>
-            </div>
+              <p>
+                <span className="font-medium text-slate-900">History-aware blend.</span> When a
+                creator has completed earlier outcomes, the model estimate is combined with the
+                mean of up to five recent earlier outcomes using a 40% weight on the creator's
+                recent average and 60% on the model estimate; with zero usable history the model
+                estimate is used alone. Fewer than three completed earlier outcomes is treated as
+                limited or insufficient history.
+              </p>
+              <p>
+                <span className="font-medium text-slate-900">Interval detail.</span> Coverage
+                varies by how much history is available.
+              </p>
+              <div className="rounded-md border border-slate-200 bg-white p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-slate-900">
+                    Measured evaluation summary
+                  </h3>
+                  <StatusTag tone="neutral">Temporal test · n = 5,954</StatusTag>
+                </div>
+                <dl className="mt-3 text-sm">
+                  <EvalRow
+                    label="Average error (log-scaled), blended model vs recent-creator-average baseline"
+                    value="1.376 vs 1.571"
+                  />
+                  <EvalRow label="Typical error size (log-scaled), blended model" value="1.764" />
+                  <EvalRow label="80% interval coverage overall" value="83.0%" />
+                  <EvalRow
+                    label="Coverage: no usable history · 1–2 earlier outcomes · ≥3 earlier outcomes"
+                    value="78.4% · 91.0% · 88.0%"
+                  />
+                  <EvalRow
+                    label="Average error with no usable history (n = 3,385)"
+                    value="1.523"
+                  />
+                  <EvalRow
+                    label="Average error with 1–2 earlier outcomes: blended vs recent-average"
+                    value="1.118 vs 1.035 (baseline better)"
+                  />
+                  <EvalRow
+                    label="Average error with ≥3 earlier outcomes: blended vs recent-average"
+                    value="1.221 vs 1.258"
+                  />
+                </dl>
+                <p className="mt-3 text-xs leading-5 text-slate-500">
+                  Overall error is high because this is an approximate proxy task with wide
+                  view-count dispersion. The blend was fixed before the final test run using a
+                  small calibration set; it loses to the simple recent-average baseline for
+                  creators with only 1–2 earlier outcomes, and calibration coverage is not equal
+                  across history groups. A fixed-sample language-model guessing baseline (n = 60)
+                  had average error 1.729 versus 1.341 for the blended model on the same sample.
+                </p>
+              </div>
+            </ShowDetails>
             {caveats.length > 0 && (
               <div className="rounded-md border border-amber-200 bg-amber-50 p-4 text-xs leading-5 text-amber-950">
                 <div className="font-semibold">Limitations attached to this campaign</div>
@@ -195,52 +227,71 @@ export function MethodologyPage({
               indicative only and do not guarantee creator growth.
             </p>
             <p>
-              The forecast is checked with a rolling-origin 14-day backtest against a simple
-              last-14-days baseline over {backtest ? `${backtest.window_count_total} windows and ${backtest.topic_count} topics` : '33 windows and 11 topics'}. Lower error is better; the model does not consistently beat the naive baseline.
-              {backtest && (
-                <>
-                  {' '}
-                  For this snapshot: mean model average error {backtest.mean_model_mae_log1p.toFixed(4)} vs
-                  simple baseline {backtest.mean_naive_mae_log1p.toFixed(4)} (log-scaled); model
-                  lower-error wins {backtest.model_wins} vs naive {backtest.naive_wins}.
-                </>
-              )}{' '}
-              Backtest windows end on or before the as-of date.
+              Backtest check: the forecast model does not consistently beat a simple
+              last-14-days baseline.
             </p>
+            <ShowDetails>
+              <p>
+                The forecast is checked with a rolling-origin 14-day backtest against a simple
+                last-14-days baseline over{' '}
+                {backtest
+                  ? `${backtest.window_count_total} windows and ${backtest.topic_count} topics`
+                  : '33 windows and 11 topics'}
+                . Lower error is better; the model does not consistently beat the naive baseline.
+                {backtest && (
+                  <>
+                    {' '}
+                    For this snapshot: mean model average error{' '}
+                    {backtest.mean_model_mae_log1p.toFixed(4)} vs simple baseline{' '}
+                    {backtest.mean_naive_mae_log1p.toFixed(4)} (log-scaled); model lower-error wins{' '}
+                    {backtest.model_wins} vs naive {backtest.naive_wins}.
+                  </>
+                )}{' '}
+                Backtest windows end on or before the as-of date.
+              </p>
+            </ShowDetails>
           </Section>
 
           <Section title="Review signals and payment holds">
             <p>
               Quality checks look for unusual performance patterns and assess brand relevance
               from public metadata. A flag is a prompt for human review, never an accusation of
-              fraud. The emerging-creator review signal highlights creators with recent views
-              high relative to their followers over multiple supporting posts; it is a review
-              prompt, not an endorsement or a fraud finding.
+              fraud. When a topic is rising while a creator also carries a review flag, the plan
+              places a ₹0 spend hold on that creator and shows “Verify before paying.” The creator
+              stays out of the allocation until a manager confirms a human review.
             </p>
-            <p>
-              When a topic is rising while a creator also carries a review flag, the plan places a
-              ₹0 spend hold on that creator and shows “Verify before paying.” The creator stays
-              out of the allocation until a manager confirms a human review. An override creates a
-              new revision, makes the creator eligible and keeps the original evidence and note on
-              record. The plan never automatically accuses a creator of fraud.
-            </p>
+            <ShowDetails>
+              <p>
+                The emerging-creator review signal highlights creators with recent views high
+                relative to their followers over multiple supporting posts; it is a review prompt,
+                not an endorsement or a fraud finding. An override creates a new revision, makes
+                the creator eligible and keeps the original evidence and note on record. The plan
+                never automatically accuses a creator of fraud.
+              </p>
+            </ShowDetails>
           </Section>
 
           <Section title="Budget allocation and pricing">
             <p>
               Creator selection and budget allocation are solved in Python with a budget optimiser
-              that searches for the best combination under your constraints. Constraints include the campaign budget, minimum
-              creator count, maximum share per creator, mandatory and excluded creators, things
-              to avoid, relevance filtering and payment holds. Priority and topic signals adjust
-              planning weights within bounded limits; they do not alter displayed view estimates.
+              that searches for the best combination under your constraints. Priority and topic
+              signals adjust planning weights within bounded limits; they do not alter displayed
+              view estimates.
             </p>
             <p>
               When no campaign topic matches the request, no relevance filter is applied and the
               interface says so. Refinements create a new immutable revision and re-optimise the
               plan. Approval is always an explicit action and never triggered by chat.
             </p>
+            <ShowDetails>
+              <p>
+                Constraints include the campaign budget, minimum creator count, maximum share per
+                creator, mandatory and excluded creators, things to avoid, relevance filtering and
+                payment holds.
+              </p>
+            </ShowDetails>
             <div className="rounded-md border border-slate-200 bg-slate-50 p-4 text-sm">
-              <span className="font-medium text-slate-900">Simulated pricing formula:</span> price
+              <span className="font-medium text-slate-900">SIMULATED pricing formula:</span> price
               per sponsored video post ={' '}
               <span className="font-medium text-slate-900">
                 round to nearest ₹1,000 of min(₹1,75,000, ₹12,000 + 0.04 × subscribers)
@@ -252,20 +303,24 @@ export function MethodologyPage({
 
           <Section title="Data, privacy and as-of date">
             <p>
-              The performance dataset is Candidate B, Zenodo record 14602718: 62,389 rows with
-              daily view-count observations but no upload-date column. First readings span
-              2024-09-30 to 2024-12-04, and 99.1% of approximate day-7 targets are within ±1 day
-              of calendar delta 6 from the first reading. Raw data and model artifacts remain out
-              of version control. Trend data is filtered to information on or before{' '}
+              The performance dataset is Candidate B, Zenodo record 14602718, with daily
+              view-count observations but no upload-date column, so outcomes use the approximate
+              day-7 proxy. Raw data and model artifacts remain out of version control. Trend data
+              is filtered to information on or before{' '}
               <span className="font-medium text-slate-900">{asOfDate}</span>, and the same date
-              applies across retrieval, features, predictions and explanations.
+              applies across retrieval, features, predictions and explanations. All creator
+              references are pseudonymous; creator names, channel names, video titles and raw IDs
+              are excluded from the UI, API responses, logs and committed docs.
             </p>
-            <p>
-              The planning catalog contains 2,622 pseudonymous profiles (`CP-001` to `CP-2622`).
-              Creator names, channel names, video titles and raw IDs are excluded from the UI, API
-              responses, logs and committed docs. Wikipedia Pageviews data is attributed to the
-              Wikimedia Pageviews API.
-            </p>
+            <ShowDetails>
+              <p>
+                The dataset has 62,389 rows. First readings span 2024-09-30 to 2024-12-04, and
+                99.1% of approximate day-7 targets are within ±1 day of calendar delta 6 from the
+                first reading. The planning catalog contains 2,622 pseudonymous profiles (`CP-001`
+                to `CP-2622`). Wikipedia Pageviews data is attributed to the Wikimedia Pageviews
+                API.
+              </p>
+            </ShowDetails>
           </Section>
 
           <Section title="What this product does not claim">
@@ -298,12 +353,12 @@ export function MethodologyPage({
                     : 'Estimated creator views'}
                 </dd>
                 <dd className="mt-0.5 text-xs leading-5 text-slate-500">
-                  Approximate day-7 proxy, not verified day-7 views
+                  APPROXIMATE DAY-7 PROXY, not verified day-7 views
                 </dd>
               </div>
               <div>
                 <dt className="text-xs text-slate-500">Pricing</dt>
-                <dd className="mt-0.5 font-medium text-slate-900">Simulated planning estimates</dd>
+                <dd className="mt-0.5 font-medium text-slate-900">SIMULATED planning estimates</dd>
               </div>
               <div>
                 <dt className="text-xs text-slate-500">Topic signal</dt>
