@@ -8,10 +8,6 @@ from app.schemas.campaign import HistoryComparison, PredictionOut, RisingCreator
 from app.services.predictor import Predictor
 
 
-def predict_creator(predictor: Predictor, creator: dict[str, Any]) -> PredictionOut:
-    return predictor.predict(creator)
-
-
 def predict_creators(predictor: Predictor, creators: list[dict[str, Any]]) -> list[PredictionOut]:
     return predictor.predict_many(creators)
 

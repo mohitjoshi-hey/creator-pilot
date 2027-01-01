@@ -1,6 +1,6 @@
-from app.services.campaign_auditor import audit_creator
+from app.agents.campaign_auditor import audit_creator
+from app.agents.influencer_intel import compare_with_history
 from app.services.campaign_service import CampaignService
-from app.services.influencer_intel import compare_with_history
 from app.services.predictor import DummyPredictor
 
 DEFAULT_SENTENCE = (

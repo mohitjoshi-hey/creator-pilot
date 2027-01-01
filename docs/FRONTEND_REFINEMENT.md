@@ -110,8 +110,10 @@ model output, pricing rule or campaign metric was changed.
 | `frontend/src/components/CampaignHeader.tsx` | Overview campaign summary, approval and refinement workflow |
 | `frontend/src/components/CampaignStatusBar.tsx` | Compact campaign status/approval bar for non-overview tabs |
 | `frontend/src/components/OverviewTab.tsx` | Campaign metrics, review alert, chart, constraints and falsifiability |
-| `frontend/src/components/CreatorsTab.tsx` | Allocation comparison, filters, creator details and why-not panel |
+| `frontend/src/components/CreatorsTab.tsx` | Allocation comparison, filters and creator search |
+| `frontend/src/components/CreatorRow.tsx`, `CreatorDetails.tsx`, `WhyNotPanel.tsx` | Creator detail expansion, audit context and why-not panel |
 | `frontend/src/components/IntelligenceTab.tsx` | Influencer Intel, Trend Scout and Campaign Auditor presentation |
+| `frontend/src/components/InsightsPerformance.tsx`, `InsightsTopics.tsx` | Performance and topic-trend insight panels |
 | `frontend/src/components/HistoryTab.tsx` | Revision comparison, given-up analysis, revision table and approval status |
 | `frontend/src/index.css` | Base typography, background, font resets and reduced-motion handling |
 | `frontend/index.html` | Creator Pilot page title |
@@ -144,7 +146,7 @@ modified for this milestone.
 - **Backend tests (current repository after the 70% supported-spend rule):**
   `DATABASE_URL=:memory: backend/.venv/bin/python -m pytest -q` — `164 passed`.
 - The browser interaction checks below were run during the original frontend
-  refinement milestone against that milestone's backend; Prompt 6 later added
+  refinement milestone against that milestone's backend; a later hardening pass added
   targeted headless Chrome click checks for creator search, conflict override,
   chat questions, page refreshes, wrong-address fallback and reload after a
   backend restart (see `docs/REPORT.md`). Current frontend lint/test/build
@@ -179,7 +181,7 @@ was run.
 
 ## 6. Remaining UI limitations
 
-- Prompt 6 update: the chart-heavy `InsightsPage` now loads lazily, so no
+- Hardening update: the chart-heavy `InsightsPage` now loads lazily, so no
   chunk exceeds 500 kB (main 403 kB, lazy Insights 439 kB). Further tab-level
   splitting remains optional.
 - Charts show the top 12 selected creators rather than all selected creators or

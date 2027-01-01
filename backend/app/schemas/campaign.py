@@ -208,25 +208,6 @@ class AgentEffectOut(BaseModel):
     note: str = ""
 
 
-class BacktestOut(BaseModel):
-    window_count: int
-    horizon_days: int
-    min_train_days: int
-    step_days: int
-    first_cutoff: str
-    last_cutoff: str
-    model_mae_log1p: float
-    naive_mae_log1p: float
-    model_rmse_log1p: float
-    naive_rmse_log1p: float
-    model_mae_views: float
-    naive_mae_views: float
-    model_wins: int
-    naive_wins: int
-    baseline: str
-    note: str
-
-
 class TimingAssessmentOut(BaseModel):
     topic_key: str
     topic_label: str

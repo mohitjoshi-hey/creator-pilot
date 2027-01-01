@@ -1,17 +1,17 @@
 from datetime import date
 
+from app.agents.trend_scout import (
+    assess_go_live_timing,
+    match_creator_to_trend,
+    trend_effect_applicable,
+    trend_priority_multiplier,
+)
 from app.schemas.campaign import ParsedIntent
 from app.services import llm
 from app.services.campaign_service import CampaignService, _build_agent_effects
 from app.services.catalog import list_creators
 from app.services.intent_parser import extract_go_live_date, extract_go_live_date_details
 from app.services.predictor import DummyPredictor
-from app.services.trend_scout import (
-    assess_go_live_timing,
-    match_creator_to_trend,
-    trend_effect_applicable,
-    trend_priority_multiplier,
-)
 
 DEFAULT_SENTENCE = (
     "Plan a YouTube campaign for an AI productivity app with a budget of ₹10 lakh, "

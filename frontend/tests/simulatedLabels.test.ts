@@ -7,7 +7,7 @@ function source(path: string): string {
 }
 
 test('price-based creator figures keep a visible SIMULATED label', () => {
-  const creators = source('components/CreatorsTab.tsx')
+  const creators = source('components/CreatorRow.tsx')
   assert.match(creators, /Simulated allocation/)
   assert.match(creators, /Simulated price/)
   assert.match(creators, /SIMULATED \$\{formatInr/)

@@ -79,14 +79,15 @@ test('brief summary shows one consolidated Topics field', () => {
 })
 
 test('creator action tags use the agreed grammar helper', () => {
-  const creators = source('src/components/CreatorsTab.tsx')
+  const creators = source('src/components/CreatorRow.tsx')
+  const details = source('src/components/CreatorDetails.tsx')
   assert.match(creators, /agentAffectsPhrase\(effect\.agent\)/)
-  assert.match(creators, /Quality review/)
+  assert.match(details, /Quality review/)
   assert.doesNotMatch(creators, /Performance estimates affects this pick/)
 })
 
 test('supported-spend rule and unsupported fallback creators are visibly labelled', () => {
-  const creators = source('src/components/CreatorsTab.tsx')
+  const creators = source('src/components/CreatorRow.tsx')
   assert.match(creators, /Category\/tags weak · allowed within/)
   assert.match(creators, /Category\/tags weak · fallback below/)
   const summary = source('src/components/RecommendationSummary.tsx')

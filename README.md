@@ -68,8 +68,9 @@ backend/
     core/config.py
     data/          # committed pseudonymous catalog + trend snapshot
     ml/features.py, ml/blend.py
+    agents/        # Influencer Intel, Trend Scout, Campaign Auditor
     schemas/campaign.py
-    services/      # predictor, optimizer, parser, agents, explanations, orchestrator
+    services/      # predictor, optimizer, parser, explanations, orchestrator
     main.py
   data/raw/        # gitignored raw fixed-age dataset pickle
   data/processed/  # gitignored temporary sanitized files

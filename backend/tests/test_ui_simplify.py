@@ -1,8 +1,9 @@
 import logging
 from pathlib import Path
 
+from app.agents import campaign_auditor
 from app.core.formatting import example_allowances, examples_phrase, format_inr
-from app.services import campaign_auditor, predictor
+from app.services import predictor
 from app.services.campaign_service import CampaignService
 from app.services.catalog import list_creators
 from app.services.predictor import DummyPredictor

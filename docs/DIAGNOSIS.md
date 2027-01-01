@@ -90,9 +90,9 @@ excluded or auditor-conflict constraints.
 
 - **Pricing-scenario sensitivity:** the previous metadata-only sensitivity
   sweep (cap removal and sqrt pricing) was tied to the pre-blend model and is
-  superseded. A full pricing-scenario sweep has not been rerun for the Prompt 5
+  superseded. A full pricing-scenario sweep has not been rerun for the evaluation
   blend and is not claimed here.
-- **Early-window history features:** the Prompt 5 blend uses completed earlier
+- **Early-window history features:** the history-aware blend uses completed earlier
   approximate day-7 outcomes, not partial day-1–6 windows. Any further
   early-window feature work would need its own strict timestamp validation.
 - **Market prices or verified day-7 performance:** prices are simulated and the

@@ -17,10 +17,3 @@ def load_catalog() -> dict[str, Any]:
 
 def list_creators() -> list[dict[str, Any]]:
     return list(load_catalog().get("creators", []))
-
-
-def get_creator(creator_id: str) -> dict[str, Any] | None:
-    for creator in list_creators():
-        if creator["id"] == creator_id:
-            return creator
-    return None

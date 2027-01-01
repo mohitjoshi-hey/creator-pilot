@@ -1,4 +1,4 @@
-"""One-command reproduction of Prompt 5 evaluation numbers.
+"""One-command reproduction of the evaluation numbers.
 
 Runs the isolated training/calibration/test evaluation, then the optional LLM
 baseline status/merge outside the sandbox. Never prints or inspects secrets.

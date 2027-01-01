@@ -6,7 +6,7 @@ invented numbers; every value is taken from
 `docs/research/dataset_validation.json`, `docs/research/model_eval.json`,
 `docs/research/llm_baseline.json`, `docs/research/topic_manual_check_50.json`
 or the committed `backend/app/data/demo_creators.json`. Full narrative results
-are in `docs/REPORT.md`; the pre-test Prompt 5 method is in
+are in `docs/REPORT.md`; the pre-test evaluation method is in
 `docs/EVALUATION_METHOD.md`; pricing notes are in `docs/DIAGNOSIS.md`.
 
 ## 1. Research question

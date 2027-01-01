@@ -1,4 +1,4 @@
-# Prompt 5 evaluation method (fixed before the new test evaluation)
+# Evaluation method (fixed before the new test evaluation)
 
 This document records the history-aware blend and evaluation design **before**
 running the new test-set evaluation. The earlier metadata-only model test
