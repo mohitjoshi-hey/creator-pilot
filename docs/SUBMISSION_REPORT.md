@@ -145,25 +145,36 @@ most-followed head-to-head 369/131/0. No test result was used to tune the model.
 model did **not** beat the naive baseline on mean error. Wikipedia attention is
 only a proxy.
 
-**Product check — sunscreen brief (real trained model, no Gemini key):**
-“We are launching a sunscreen for college students and we have ₹10 lakh.”
-produced 22 selected creators, ₹10,00,000 SIMULATED allocated, predicted total
-**357,310.5** views (plain sum of per-creator 80% bounds 33,404–3,819,947;
-APPROXIMATE DAY-7 PROXY). The AI-productivity brief gave a different plan
-(topics study/tech, 14 selected creators, 577,112.5 views) with zero selected
-creator overlap. “Reduce budget to ₹6 lakh.” produced v2 with 15 creators,
-₹6,00,000 SIMULATED allocated, predicted total **269,128.6** views (delta
-−88,181.9; bounds 25,162–2,877,195), dropped 7 creators and added 0, and
-preserved revision history. Approval recorded “Approved revision v2 (15
-creators, ₹6,00,000 simulated spend).”
+**Product check — sunscreen brief (real trained model, no Gemini key, 70%
+category/tag supported-spend rule):** “We are launching a sunscreen for college
+students and we have ₹10 lakh.” produced 22 selected creators (16 supported, 6
+unsupported), ₹10,00,000 SIMULATED allocated, supported spend share **71.4%**,
+predicted total **346,061.1** views (plain sum of per-creator 80% bounds
+32,352.0–3,699,687.8; APPROXIMATE DAY-7 PROXY). The AI-productivity brief gave
+a different plan (topics study/tech, 23 selected creators, 18 supported and 5
+unsupported, ₹9,99,000 allocated, **70.97%** supported spend, 425,613.8 views)
+with zero selected creator overlap. “Reduce budget to ₹6 lakh.” produced v2
+with 20 creators (16 supported, 4 unsupported), ₹6,00,000 SIMULATED allocated,
+**73.5%** supported spend, predicted total **259,709.7** views (delta
+−86,351.4; bounds 24,276.2–2,776,551.9), dropped 4 creators and added 2, and
+preserved revision history. Approval recorded “Approved revision v2 (20
+creators, ₹6,00,000 simulated spend).” The AI-productivity brief's ₹10L → ₹6L
+flow selected 23 creators (70.97% supported spend, 425,613.8 views) then 17
+creators (₹5,98,000, 70.23% supported spend, 258,575.9 views; change
+−167,037.9), dropping 7 and adding 1. Selected unsupported creators are
+visibly marked; if the 70% target is unattainable the plan maximises the
+attainable supported share and states the shortfall.
 
-Local deterministic timings (Gemini disabled) ranged from 1.26–2.20 s for
-refinements and 1.44–3.04 s for creates across briefs and fresh runs; one cold
-request was 3.04 s. With live Gemini (`gemini-3.5-flash-lite`), create took
-7.87 s (plan 2.23 s, solve 175 ms) and refine took 6.00 s (plan 1.64 s, solve
+Local deterministic timings (Gemini disabled, fresh process, 70% rule) were
+1.87 s create and 1.59 s refine for the AI-productivity brief, and 1.50 s
+create and 1.41 s refine for the sunscreen brief. Earlier live Gemini
+(`gemini-3.5-flash-lite`) measurements before the 70% rule change took 7.87 s
+to create (plan 2.23 s, solve 175 ms) and 6.00 s to refine (plan 1.64 s, solve
 122 ms), so the under-3 s target is **not met** with live network latency.
-Gzip compressed live wire responses from 248,744 to 19,762 bytes (create) and
-234,197 to 19,247 bytes (refine); decoded payloads are unchanged.
+Locally measured gzip under the 70% rule compressed the AI-productivity create
+response from 308,074 to 22,971 bytes (refine 276,027 to 21,924 bytes) and the
+sunscreen create response from 253,627 to 20,108 bytes (refine 242,286 to
+20,377 bytes); decoded payloads are unchanged.
 
 ## 4. Product, deployment and evidence
 
@@ -188,10 +199,11 @@ and clears the saved ID only on 404, not timeout/network errors. The live host
 URL itself must be connected to the user's hosting account and verified in a
 private window; it is not fabricated here.
 
-Checks on 2027-01-01: backend **152 passed**, Ruff lint/format clean; frontend
-lint clean, **26** Node tests passed, production build succeeded with no
+Checks on 2027-01-02: backend **164 passed**, Ruff lint/format clean; frontend
+lint clean, **36** Node tests passed, production build succeeded with no
 chunk-size warning (Insights page lazy-loaded; main JS 403 kB, lazy Insights
-439 kB). A fresh working-tree copy with no `.env` installed from the README
+439 kB). An earlier fresh working-tree copy with no `.env` installed from the
+README
 commands; with Gemini unset, `/health` reported `trained_model: true` and
 `llm_available: false`, HTTP create → refine → approve persisted across a
 restart in SQLite, and Vite preview served `index.html` for `/creators` and the

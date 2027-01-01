@@ -8,6 +8,8 @@ import pulp
 
 from app.core.formatting import format_inr
 
+SUPPORTED_SPEND_SHARE_TARGET = 0.7
+
 
 @dataclass
 class OptimizerCandidate:
@@ -19,6 +21,7 @@ class OptimizerCandidate:
     excluded: bool = False
     spend_cap_inr: float | None = None
     relevant: bool = True
+    supported_by_metadata: bool = True
 
 
 @dataclass
@@ -34,6 +37,10 @@ class OptimizerResult:
     blocked_by_max_share_ids: list[str] = field(default_factory=list)
     available_candidate_count: int = 0
     effective_minimum_creators: int = 0
+    selected_unsupported_ids: list[str] = field(default_factory=list)
+    supported_spend_share: float = 0.0
+    supported_spend_target: float = SUPPORTED_SPEND_SHARE_TARGET
+    supported_spend_rule_met: bool = True
 
 
 def solve_campaign(
@@ -134,46 +141,156 @@ def solve_campaign(
         running_cost += price
         affordable_count += 1
     effective_minimum = min(minimum_creators, affordable_count)
+    supported = [c for c in available if c.supported_by_metadata]
+    unsupported = [c for c in available if not c.supported_by_metadata]
+    affordable_exists = affordable_count > 0
 
-    problem = pulp.LpProblem("creator_pilot_campaign", pulp.LpMaximize)
-    x = {
-        c.creator_id: problem.add_variable(f"select_{c.creator_id.replace('-', '_')}", cat="Binary")
-        for c in available
-    }
-    problem.setObjective(
-        pulp.lpSum(c.predicted_views * c.priority_weight * x[c.creator_id] for c in available)
-    )
-    problem.addConstraint(
-        pulp.lpSum(c.price_inr * x[c.creator_id] for c in available) <= budget_inr,
-        name="budget",
-    )
-    if effective_minimum > 0:
+    def build_problem(
+        sense: int, *, target_share: float | None = None
+    ) -> tuple[pulp.LpProblem, dict[str, pulp.LpVariable]]:
+        problem = pulp.LpProblem("creator_pilot_campaign", sense)
+        variables = {
+            c.creator_id: problem.add_variable(
+                f"select_{c.creator_id.replace('-', '_')}", cat="Binary"
+            )
+            for c in available
+        }
         problem.addConstraint(
-            pulp.lpSum(x[c.creator_id] for c in available) >= effective_minimum,
-            name="minimum_creators",
+            pulp.lpSum(c.price_inr * variables[c.creator_id] for c in available) <= budget_inr,
+            name="budget",
         )
-    for c in available:
-        if c.mandatory:
-            problem.addConstraint(x[c.creator_id] == 1, name=f"mandatory_{c.creator_id}")
-        if c.spend_cap_inr is not None:
+        if effective_minimum > 0:
             problem.addConstraint(
-                c.price_inr * x[c.creator_id] <= c.spend_cap_inr,
-                name=f"cap_{c.creator_id}",
+                pulp.lpSum(variables[c.creator_id] for c in available) >= effective_minimum,
+                name="minimum_creators",
+            )
+        for c in available:
+            if c.mandatory:
+                problem.addConstraint(
+                    variables[c.creator_id] == 1, name=f"mandatory_{c.creator_id}"
+                )
+            if c.spend_cap_inr is not None:
+                problem.addConstraint(
+                    c.price_inr * variables[c.creator_id] <= c.spend_cap_inr,
+                    name=f"cap_{c.creator_id}",
+                )
+        if target_share is not None and unsupported:
+            supported_spend = pulp.lpSum(c.price_inr * variables[c.creator_id] for c in supported)
+            total_spend = pulp.lpSum(c.price_inr * variables[c.creator_id] for c in available)
+            problem.addConstraint(
+                supported_spend - target_share * total_spend >= 0,
+                name="supported_spend_share",
+            )
+        return problem, variables
+
+    def primary_objective(
+        variables: dict[str, pulp.LpVariable],
+    ) -> pulp.LpAffineExpression:
+        return pulp.lpSum(
+            c.predicted_views * c.priority_weight * variables[c.creator_id] for c in available
+        )
+
+    def solve_problem(problem: pulp.LpProblem) -> str:
+        solver = pulp.getSolver("HiGHS", msg=False)
+        solver_result = problem.solve(solver)
+        return str(getattr(solver_result, "status_str", "")) or str(
+            getattr(solver_result, "status", "")
+        )
+
+    def selection_from(variables: dict[str, pulp.LpVariable]) -> list[OptimizerCandidate]:
+        return [
+            c
+            for c in available
+            if variables[c.creator_id].value() is not None and variables[c.creator_id].value() > 0.5
+        ]
+
+    def spend_share(selection: list[OptimizerCandidate]) -> float:
+        total = sum(c.price_inr for c in selection)
+        if total <= 1e-9:
+            return 0.0
+        supported_spend = sum(c.price_inr for c in selection if c.supported_by_metadata)
+        return supported_spend / total
+
+    selection: list[OptimizerCandidate] | None = None
+    result_status = ""
+    if not unsupported:
+        problem, x = build_problem(pulp.LpMaximize)
+        problem.setObjective(primary_objective(x))
+        result_status = solve_problem(problem)
+        if result_status != "Optimal":
+            raise ValueError(
+                f"Optimisation could not find an optimal plan (status: {result_status})."
+            )
+        selection = selection_from(x)
+    else:
+        problem, x = build_problem(pulp.LpMaximize, target_share=SUPPORTED_SPEND_SHARE_TARGET)
+        problem.setObjective(primary_objective(x))
+        target_status = solve_problem(problem)
+        if target_status == "Optimal":
+            candidate = selection_from(x)
+            total = sum(c.price_inr for c in candidate)
+            share = spend_share(candidate)
+            if total <= 1e-9:
+                if not affordable_exists:
+                    selection = candidate
+                    result_status = target_status
+            elif share + 1e-9 >= SUPPORTED_SPEND_SHARE_TARGET:
+                selection = candidate
+                result_status = target_status
+        elif target_status != "Infeasible":
+            raise ValueError(
+                f"Optimisation could not find an optimal plan (status: {target_status})."
             )
 
-    solver = pulp.getSolver("HiGHS", msg=False)
-    result = problem.solve(solver)
-    status = str(getattr(result, "status_str", "")) or str(getattr(result, "status", ""))
-    if status != "Optimal":
-        raise ValueError(f"Optimisation could not find an optimal plan (status: {status}).")
+        if selection is None:
+            # The 70% target is unattainable: maximise the supported-spend share
+            # with Dinkelbach iterations, then optimise value at that maximum share.
+            base_problem, base_x = build_problem(pulp.LpMaximize)
+            base_problem.setObjective(primary_objective(base_x))
+            base_status = solve_problem(base_problem)
+            if base_status != "Optimal":
+                raise ValueError(
+                    f"Optimisation could not find an optimal plan (status: {base_status})."
+                )
+            current_share = spend_share(selection_from(base_x))
+            for _ in range(25):
+                share_problem, share_x = build_problem(pulp.LpMaximize)
+                share_problem.setObjective(
+                    pulp.lpSum(
+                        c.price_inr
+                        * ((1.0 if c.supported_by_metadata else 0.0) - current_share)
+                        * share_x[c.creator_id]
+                        for c in available
+                    )
+                )
+                share_status = solve_problem(share_problem)
+                if share_status != "Optimal":
+                    raise ValueError(
+                        f"Optimisation could not find an optimal plan (status: {share_status})."
+                    )
+                candidate = selection_from(share_x)
+                objective_value = sum(
+                    c.price_inr * ((1.0 if c.supported_by_metadata else 0.0) - current_share)
+                    for c in candidate
+                )
+                candidate_share = spend_share(candidate)
+                if objective_value <= 1e-6 or candidate_share <= current_share + 1e-9:
+                    break
+                current_share = candidate_share
+            fallback_target = max(0.0, current_share - 1e-6)
+            final_problem, final_x = build_problem(pulp.LpMaximize, target_share=fallback_target)
+            final_problem.setObjective(primary_objective(final_x))
+            result_status = solve_problem(final_problem)
+            if result_status != "Optimal":
+                raise ValueError(
+                    f"Optimisation could not find an optimal plan (status: {result_status})."
+                )
+            selection = selection_from(final_x)
 
-    selected_ids = [
-        c.creator_id
-        for c in available
-        if x[c.creator_id].value() is not None and x[c.creator_id].value() > 0.5
-    ]
+    selected_ids = [c.creator_id for c in selection]
     price_by_id = {c.creator_id: c.price_inr for c in available}
     score_by_id = {c.creator_id: c.predicted_views * c.priority_weight for c in available}
+    supported_by_id = {c.creator_id: c.supported_by_metadata for c in available}
     selected_sorted = sorted(
         selected_ids,
         key=lambda cid: (price_by_id[cid], score_by_id[cid]),
@@ -181,6 +298,8 @@ def solve_campaign(
     )
     total_allocated = sum(price_by_id[cid] for cid in selected_sorted)
     objective_score = sum(score_by_id[cid] for cid in selected_sorted)
+    final_share = spend_share(selection)
+    rule_met = total_allocated <= 1e-9 or (final_share + 1e-9 >= SUPPORTED_SPEND_SHARE_TARGET)
     return OptimizerResult(
         selected_ids=selected_sorted,
         blocked_ids=blocked_ids,
@@ -188,9 +307,13 @@ def solve_campaign(
         total_allocated_inr=total_allocated,
         remaining_inr=max(0.0, budget_inr - total_allocated),
         objective_score=objective_score,
-        solver_status=status,
+        solver_status=result_status,
         filtered_by_relevance_ids=filtered_by_relevance_ids,
         blocked_by_max_share_ids=blocked_by_max_share_ids,
         available_candidate_count=len(available),
         effective_minimum_creators=effective_minimum,
+        selected_unsupported_ids=[cid for cid in selected_sorted if not supported_by_id[cid]],
+        supported_spend_share=final_share,
+        supported_spend_target=SUPPORTED_SPEND_SHARE_TARGET,
+        supported_spend_rule_met=rule_met,
     )

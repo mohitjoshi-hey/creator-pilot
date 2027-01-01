@@ -486,45 +486,57 @@ cd frontend && npm run lint && npm run build
 - Refinements: change budget, priorities, exclude creator, include mandatory
   creator; each creates a new immutable `PlanRevision`; approval marks the
   current revision approved while preserving history.
+- Supported-spend rule: at least 70% of planned spend must go to creators
+  whose category or tags support the campaign topic(s). If the target is
+  unattainable, the optimiser maximises the attainable supported-spend share
+  and states the shortfall; selected unsupported creators are clearly marked.
 - Demo flow measured on the current trained blended model (2,622-creator
-  catalog):
-  - v1: budget ₹10,00,000; allocated ₹9,98,000 (remaining ₹2,000); **14**
-    creators; predicted total **577,112.5** approximate day-7 proxy views;
-    plain sum of per-creator 80% bounds 53,972.6–6,169,602.7.
+  catalog) under the 70% supported-spend rule:
+  - AI-productivity brief v1: budget ₹10,00,000; allocated ₹9,99,000
+    (remaining ₹1,000); **23** creators (18 supported, 5 unsupported);
+    supported spend share **70.97%**; predicted total **425,613.8** approximate
+    day-7 proxy views; plain sum of per-creator 80% bounds
+    39,792.8–4,550,134.0.
   - Refinement "Reduce budget to ₹6 lakh." → v2: budget ₹6,00,000; allocated
-    ₹5,99,000 (remaining ₹1,000); **11** creators; predicted total
-    **337,934.6** views (change −239,177.9); plain sum of bounds
-    31,601.7–3,612,705.8.
-  - Dropped creators (pseudonymous IDs): CP-1369 (Film & Animation, ₹1,75,000),
-    CP-1475 (Gaming, ₹1,66,000), CP-2450 (Entertainment, ₹49,000), CP-2461
-    (Science & Technology, ₹34,000). Added creator: CP-1509 (Gaming,
-    ₹25,000). Overlap = 10 creators.
-  - Approval message: "Approved revision v2 (11 creators, ₹5,99,000 simulated
+    ₹5,98,000 (remaining ₹2,000); **17** creators (12 supported, 5
+    unsupported); supported spend share **70.23%**; predicted total
+    **258,575.9** views (change −167,037.9); plain sum of bounds
+    24,172.8–2,764,402.5.
+  - Dropped creators (pseudonymous IDs): CP-018, CP-044, CP-1131, CP-1188,
+    CP-1475, CP-2138, CP-301. Added creator: CP-2446. Overlap = 16 creators.
+  - Approval message: "Approved revision v2 (17 creators, ₹5,98,000 simulated
     spend)." Revision history is preserved.
 - Brief sensitivity measured locally with the trained model and Gemini
-  disabled: the sunscreen brief produced topics skincare/beauty/student life,
-  22 selected creators, ₹10,00,000 SIMULATED allocated and 357,310.5 predicted
-  proxy views; the AI-productivity brief produced topics study/tech, 14 selected
-  creators, ₹9,98,000 SIMULATED allocated and 577,112.5 predicted proxy views.
-  Selected creator overlap and topic overlap were both 0.
-- Local deterministic timings (fresh process, Gemini disabled): sunscreen
-  create 3.04 s cold then refine 1.49 s; AI create 1.44 s then refine 1.26 s.
-  An earlier fresh run measured AI create 2.62 s / refine 2.20 s and sunscreen
-  create 1.58 s / refine 1.01 s. Most deterministic requests are under 3 s once
-  warm, but one cold request measured 3.04 s, so the under-3 s target is not
-  guaranteed.
-- Live Gemini (`gemini-3.5-flash-lite` available, 2027-01-01): create wall
-  7.87 s (plan 2.23 s, solve 175 ms, `brief_source=ai`, 14 selected); refine
-  wall 6.00 s (plan 1.64 s, solve 122 ms, `assistant_source=ai`, v2). An
-  earlier live run measured 5.36 s create and 8.54 s refine. The under-3 s
-  target is **not met** when live Gemini latency is included; worst-case wait when
-  Gemini stalls is the 6 s user timeout plus deterministic plan time, then
-  fallback.
+  disabled under the same 70% rule: the sunscreen brief produced topics
+  skincare/beauty/student life, 22 selected creators (16 supported, 6
+  unsupported), ₹10,00,000 SIMULATED allocated, supported spend share
+  **71.4%**, and 346,061.1 predicted proxy views (bounds
+  32,352.0–3,699,687.8); its "Reduce budget to ₹6 lakh." refinement produced
+  v2 with 20 selected creators (16 supported, 4 unsupported), ₹6,00,000
+  allocated, **73.5%** supported spend, 259,709.7 predicted proxy views
+  (change −86,351.4; bounds 24,276.2–2,776,551.9), dropping 4 and adding 2
+  creators. The AI-productivity brief produced topics study/tech, 23 selected
+  creators, ₹9,99,000 SIMULATED allocated, **70.97%** supported spend and
+  425,613.8 predicted proxy views. Selected creator overlap and topic overlap
+  between the sunscreen and AI-productivity v1 plans were both 0.
+- Local deterministic timings (fresh process, Gemini disabled, 70% rule):
+  AI-productivity create 1.87 s then refine 1.59 s; sunscreen create 1.50 s
+  then refine 1.41 s. These local runs were under 3 s, but the under-3 s
+  target is not guaranteed across cold starts.
+- Live Gemini (`gemini-3.5-flash-lite`, earlier 2027-01-01 run before the 70%
+  supported-spend rule; not re-run here): create wall 7.87 s (plan 2.23 s,
+  solve 175 ms, `brief_source=ai`); refine wall 6.00 s (plan 1.64 s, solve
+  122 ms, `assistant_source=ai`, v2). An earlier live run measured 5.36 s
+  create and 8.54 s refine. The under-3 s target is **not met** when live
+  Gemini latency is included; worst-case wait when Gemini stalls is the 6 s
+  user timeout plus deterministic plan time, then fallback.
 - Gzip (`GZipMiddleware(minimum_size=1000)`) reduces wire bytes without
-  changing payload contents: live create 248,744 B decoded → 19,762 B
-  `Content-Length` (≈12.6× smaller), live refine 234,197 B → 19,247 B; local
-  sunscreen create 225,639 B → 18,576 B. The decoded JSON payload is still
-  large; gzip improves transfer size only.
+  changing payload contents: measured locally under the 70% rule,
+  AI-productivity create 308,074 B decoded → 22,971 B gzipped (≈13.4×
+  smaller) and refine 276,027 B → 21,924 B; sunscreen create 253,627 B →
+  20,108 B and refine 242,286 B → 20,377 B. Earlier live wire measurements
+  were 248,744 B → 19,762 B (create) and 234,197 B → 19,247 B (refine). The
+  decoded JSON payload is still large; gzip improves transfer size only.
 
 Proving command:
 
@@ -605,16 +617,17 @@ git status --short
 
 **Status: DONE locally; remote CI run not verified.**
 
-- Backend tests: **152 passed** (`DATABASE_URL=:memory: .venv/bin/python -m
+- Backend tests: **164 passed** (`DATABASE_URL=:memory: .venv/bin/python -m
   pytest -q`). Coverage includes parser, optimizer budget/mandatory/excluded/cap
-  and prediction sensitivity, conflict/auditor/history/explanations/revisions/
-  approval, API health and ₹10L→₹6L flow/approval, dataset/model/campaign
-  evidence, Prompt 5 blend/calibration/robustness/failure/privacy checks,
-  plan-sum wording and Prompt 6 hardening checks.
+  and prediction sensitivity, 70% category/tag supported-spend rule and
+  fallback/marking, conflict/auditor/history/explanations/revisions/approval,
+  API health and ₹10L→₹6L flow/approval, dataset/model/campaign evidence,
+  Prompt 5 blend/calibration/robustness/failure/privacy checks, plan-sum
+  wording and Prompt 6 hardening checks.
 - Local checks:
   - Backend Ruff lint and format checks → clean (after final code/test edits).
-  - Backend pytest → `152 passed`.
-  - Frontend `npm run lint` → clean; `npm test` → `26 passed`; `npm run build`
+  - Backend pytest → `164 passed`.
+  - Frontend `npm run lint` → clean; `npm test` → `36 passed`; `npm run build`
     → built successfully with no chunk-size warning (lazy-loaded Insights page;
     main JS 403 kB, lazy Insights 439 kB).
   - Fresh-clone verification from the README commands: dependencies installed,

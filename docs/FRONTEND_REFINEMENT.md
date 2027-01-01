@@ -141,14 +141,14 @@ modified for this milestone.
 
 ## 5. Tests performed
 
-- **Backend tests (current repository after Prompt 6):**
-  `DATABASE_URL=:memory: backend/.venv/bin/python -m pytest -q` — `152 passed`.
+- **Backend tests (current repository after the 70% supported-spend rule):**
+  `DATABASE_URL=:memory: backend/.venv/bin/python -m pytest -q` — `164 passed`.
 - The browser interaction checks below were run during the original frontend
   refinement milestone against that milestone's backend; Prompt 6 later added
   targeted headless Chrome click checks for creator search, conflict override,
   chat questions, page refreshes, wrong-address fallback and reload after a
   backend restart (see `docs/REPORT.md`). Current frontend lint/test/build
-  checks pass (`26` Node tests).
+  checks pass (`36` Node tests).
 - **Frontend lint:** `npm run lint` in `frontend/` — passed with no reported
   errors or warnings.
 - **Frontend production build:** `npm run build` in `frontend/` — passed

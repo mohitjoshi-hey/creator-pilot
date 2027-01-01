@@ -265,6 +265,7 @@ class CreatorPlanItem(BaseModel):
     tags: list[str]
     primary_topic: str = "other"
     topic_confidence: float = 0.0
+    supported_by_metadata: bool = True
     subscribers: int
     selected: bool
     allocation_inr: float
@@ -375,6 +376,9 @@ class PlanRevision(BaseModel):
     plan_time_ms: float = 0.0
     coverage_note: str = ""
     shortage_warnings: list[str] = []
+    supported_spend_share: float = 0.0
+    supported_spend_target: float = 0.7
+    supported_spend_rule_met: bool = True
     topic_coverage: dict[str, int] = {}
     relevance_filter_applied: bool = True
     relevance_filter_note: str = ""

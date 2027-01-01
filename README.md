@@ -301,8 +301,8 @@ npm test
 npm run build
 ```
 
-Latest local verification (2027-01-01): backend **152 passed**, Ruff clean;
-frontend lint clean, **26** tests passed, production build succeeded with no
+Latest local verification (2027-01-02): backend **164 passed**, Ruff clean;
+frontend lint clean, **36** tests passed, production build succeeded with no
 chunk-size warning (the chart-heavy Insights page is lazy-loaded; main JS
 403 kB, lazy Insights 439 kB). Headless Chrome click checks against the local
 backend and production preview covered the no-campaign planner landing,

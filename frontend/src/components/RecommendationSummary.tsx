@@ -105,7 +105,17 @@ export function RecommendationSummary({
     .filter(Boolean)
   const effectLine =
     effectSummaries.length > 0 ? `What shaped it: ${effectSummaries.join(' ')}` : ''
-  const whyLines = [focusLine, budgetAndHistoryLine, effectLine].filter(Boolean)
+  const supportedSharePercent = (revision.supported_spend_share * 100).toFixed(1)
+  const supportedTargetPercent = Math.round(revision.supported_spend_target * 100)
+  const supportedSpendLine =
+    selected.length > 0
+      ? revision.supported_spend_rule_met
+        ? `Category/tag-supported creators: ${supportedSharePercent}% of planned spend (target ≥${supportedTargetPercent}%).`
+        : `Category/tag-supported creators: ${supportedSharePercent}% of planned spend, below the ${supportedTargetPercent}% target; this is the highest share attainable under current constraints.`
+      : ''
+  const whyLines = [focusLine, budgetAndHistoryLine, supportedSpendLine, effectLine].filter(
+    Boolean,
+  )
 
   return (
     <Panel className="cp-fade-in mb-5 border-indigo-200 p-5">

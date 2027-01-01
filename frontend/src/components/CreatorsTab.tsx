@@ -66,6 +66,8 @@ function CreatorRow({
   pendingAction,
   agentEffects,
   disagreementRule,
+  supportedSpendRuleMet,
+  supportedSpendTargetPct,
   onExclude,
   onInclude,
   onOverrideConflict,
@@ -75,6 +77,8 @@ function CreatorRow({
   pendingAction: string | null
   agentEffects: AgentEffectOut[]
   disagreementRule: string
+  supportedSpendRuleMet: boolean
+  supportedSpendTargetPct: number
   onExclude: (id: string) => void
   onInclude: (id: string) => void
   onOverrideConflict: (id: string) => void
@@ -105,6 +109,15 @@ function CreatorRow({
               {item.rising_creator.flagged && (
                 <span title={item.rising_creator.note}>
                   <StatusTag tone="accent">Emerging creator to review</StatusTag>
+                </span>
+              )}
+              {item.selected && item.supported_by_metadata === false && (
+                <span title={plainLanguage(item.status_reason)}>
+                  <StatusTag tone="warning">
+                    {supportedSpendRuleMet
+                      ? `Category/tags weak · allowed within ${supportedSpendTargetPct}% spend rule`
+                      : `Category/tags weak · fallback below ${supportedSpendTargetPct}% target`}
+                  </StatusTag>
                 </span>
               )}
             </div>
@@ -752,6 +765,8 @@ export function CreatorsTab({
         pendingAction={pendingAction}
         agentEffects={revision.agent_effects}
         disagreementRule={revision.disagreement_rule}
+        supportedSpendRuleMet={revision.supported_spend_rule_met}
+        supportedSpendTargetPct={Math.round(revision.supported_spend_target * 100)}
         onExclude={onExclude}
         onInclude={onInclude}
         onOverrideConflict={onOverrideConflict}
