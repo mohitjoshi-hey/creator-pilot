@@ -303,8 +303,8 @@ export function PlannerPage({
 
         <p className="mt-4 text-sm leading-6 text-slate-700">
           {selected.length} selected creator{selected.length === 1 ? '' : 's'} ·{' '}
-          {formatInr(revision.budget_inr)} budget · {formatInr(revision.allocated_inr)} planned spend
-          SIMULATED ({allocatedShare.toFixed(1)}% used; {formatInr(revision.remaining_inr)}{' '}
+          {formatInr(revision.budget_inr)} budget · {formatInr(revision.allocated_inr)} SIMULATED
+          planned spend ({allocatedShare.toFixed(1)}% used; {formatInr(revision.remaining_inr)}{' '}
           unallocated) ·{' '}
           <span className="font-medium tabular-nums text-slate-950">
             {formatViews(revision.predicted_total_views)}

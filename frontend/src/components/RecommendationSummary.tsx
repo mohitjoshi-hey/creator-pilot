@@ -105,7 +105,7 @@ export function RecommendationSummary({
           </div>
           <h2 className="mt-1 text-xl font-semibold tracking-[-0.02em] text-slate-950">
             {selected.length > 0
-              ? `Back ${selected.length} creator${selected.length === 1 ? '' : 's'} with ${formatInr(revision.allocated_inr)}`
+              ? `Back ${selected.length} creator${selected.length === 1 ? '' : 's'} with ${formatInr(revision.allocated_inr)} in SIMULATED spend`
               : 'No creators selected in this revision'}
           </h2>
           <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-700">
