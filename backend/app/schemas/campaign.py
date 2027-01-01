@@ -93,6 +93,7 @@ class AssistantResponse(BaseModel):
     source: Literal["ai", "fallback"] = "fallback"
     understanding_source: Literal["ai", "fallback"] = "fallback"
     question: str = ""
+    understood: str = ""
     changed: list[str] = []
     approved: bool = False
 

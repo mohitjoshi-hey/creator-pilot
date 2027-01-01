@@ -295,6 +295,14 @@ _RESOLUTION_BEFORE_RE = re.compile(
 )
 
 CREATOR_ID_RE = re.compile(r"\bCP-\d{3,5}\b", re.I)
+_EXACT_CREATOR_COMMAND_RE = re.compile(r"^(?:Include|Exclude)\s+CP-\d{3,5}\.$", re.I)
+
+
+def is_exact_creator_command(sentence: str) -> bool:
+    """Exact creator Include/Exclude button commands bypass Gemini."""
+    cleaned = " ".join(str(sentence).strip().split())
+    return bool(_EXACT_CREATOR_COMMAND_RE.fullmatch(cleaned))
+
 
 _CREATOR_CUE_RE = re.compile(
     r"(?P<exclude>\b(?:do\s+not\s+(?:include|add|keep)|don'?t\s+(?:include|add|keep)|"
