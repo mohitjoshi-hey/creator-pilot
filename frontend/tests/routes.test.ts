@@ -4,6 +4,7 @@ import test from 'node:test'
 import {
   ROUTES,
   isCampaignRoute,
+  landingRoute,
   pathForRoute,
   routeFromPath,
   routeMeta,
@@ -36,6 +37,14 @@ test('every route round-trips through its path and knows whether it needs a camp
   assert.equal(isCampaignRoute('creators'), true)
   assert.equal(isCampaignRoute('insights'), true)
   assert.equal(isCampaignRoute('history'), true)
+})
+
+test('opening root with no campaign lands on the planner brief, while root with a campaign stays overview', () => {
+  assert.equal(landingRoute('/', false), 'planner')
+  assert.equal(landingRoute('/', true), 'overview')
+  assert.equal(landingRoute('/overview', false), 'overview')
+  assert.equal(landingRoute('/campaign-planner', false), 'planner')
+  assert.equal(landingRoute('/not-a-page', false), 'overview')
 })
 
 test('root and short aliases resolve to the expected pages, unknown paths fall back to overview', () => {

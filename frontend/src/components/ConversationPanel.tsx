@@ -4,6 +4,7 @@ import { formatInr } from '../api'
 import type { CampaignOut } from '../types'
 import { assistantResponseSourceLabel } from '../lib/assistantSource'
 import { plainLanguage } from '../lib/copy'
+import { shouldStartConversationCollapsed } from '../lib/layout'
 import { AssistantReply } from './AssistantReply'
 import { Alert, Button, StatusTag, inputClass } from './ui'
 
@@ -22,7 +23,9 @@ export function ConversationPanel({
   loading: boolean
   error: string | null
 }) {
-  const [collapsed, setCollapsed] = useState(false)
+  const [collapsed, setCollapsed] = useState(() =>
+    shouldStartConversationCollapsed(typeof window === 'undefined' ? 1024 : window.innerWidth),
+  )
   const revision = campaign.current_revision
   const brief = campaign.parsed.brief
   const canRefine = !loading && refinement.trim().length > 0
@@ -48,19 +51,19 @@ export function ConversationPanel({
   return (
     <div className="pointer-events-auto border-t border-slate-200 bg-white/95 px-0 shadow-[0_-8px_30px_rgba(15,23,42,0.08)] backdrop-blur">
       <div className="mx-auto w-full max-w-[1240px] px-4 py-3 sm:px-6 lg:px-8">
-          {!collapsed && (hasReply || error) && (
+          {!collapsed && hasReply && (
             <div className="mb-3 max-h-[36vh] overflow-y-auto pr-1">
-              {hasReply && (
-                <AssistantReply
-                  response={campaign.assistant_response}
-                  followUp={campaign.follow_up_question}
-                />
-              )}
-              {error && (
-                <Alert tone="danger" title="Could not update the plan" className="mt-2">
-                  {error}
-                </Alert>
-              )}
+              <AssistantReply
+                response={campaign.assistant_response}
+                followUp={campaign.follow_up_question}
+              />
+            </div>
+          )}
+          {error && (
+            <div className="mb-3">
+              <Alert tone="danger" title="Could not update the plan">
+                {error}
+              </Alert>
             </div>
           )}
 

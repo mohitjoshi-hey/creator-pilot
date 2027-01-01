@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react'
 import {
   approveCampaign,
   createCampaign,
@@ -21,10 +21,13 @@ import {
 } from './lib/requestStatus'
 import { CreatorsPage } from './pages/CreatorsPage'
 import { HistoryPage } from './pages/HistoryPage'
-import { InsightsPage } from './pages/InsightsPage'
 import { MethodologyPage } from './pages/MethodologyPage'
 import { OverviewPage } from './pages/OverviewPage'
 import { PlannerPage } from './pages/PlannerPage'
+
+const InsightsPage = lazy(() =>
+  import('./pages/InsightsPage').then((module) => ({ default: module.InsightsPage })),
+)
 
 const DEMO_SENTENCE =
   'Plan a YouTube campaign for an AI productivity app with a budget of ₹10 lakh, prioritising education and technology.'
@@ -60,10 +63,10 @@ function extractErrorMessage(err: unknown): string {
 }
 
 export default function App() {
-  const { route, navigate } = useAppRouter()
   const [sentence, setSentence] = useState(DEMO_SENTENCE)
   const [refinement, setRefinement] = useState('')
   const [campaign, setCampaign] = useState<CampaignOut | null>(null)
+  const { route, navigate } = useAppRouter(Boolean(campaign))
   const [health, setHealth] = useState<HealthOut | null>(null)
   const [restoring, setRestoring] = useState(() => readStoredCampaignId() !== null)
   const [loading, setLoading] = useState(false)
@@ -248,10 +251,9 @@ export default function App() {
     )
   } else if (route === 'insights') {
     content = (
-      <InsightsPage
-        campaign={campaign}
-        onNavigate={handleNavigate}
-      />
+      <Suspense fallback={<LoadingState label="Loading campaign insights…" />}>
+        <InsightsPage campaign={campaign} onNavigate={handleNavigate} />
+      </Suspense>
     )
   } else {
     content = (
