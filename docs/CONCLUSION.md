@@ -48,14 +48,18 @@ language and never invents metrics.
   (1,850,178), highest win rate (0.558) and beat most-followed pairwise in 369
   of 500 pools (131 losses).
 - **Product behaviour:** the ₹10L → ₹6L refinement flow works on the current
-  trained blended model: v1 selects 20 creators, spends ₹10,00,000 and predicts
-  246,938.2 views; v2 selects 16 creators, spends ₹6,00,000 and predicts
-  161,150.5 views (change −85,787.7), dropping 4 and adding none. The sunscreen
-  brief selects 20 creators, spends ₹9,99,000 and predicts 242,903.6 views; its
-  ₹6L refinement selects 21 creators, spends ₹6,00,000 and predicts 160,008.1
-  views. Immutable revisions, explanations, conflict holds and approval are
-  covered by tests (**162 backend passed** locally; **26 frontend tests**
-  passed).
+  trained blended model under the 70% category/tag supported-spend rule: AI
+  brief v1 selects 23 creators, spends ₹9,99,000 and predicts 425,613.8 views
+  with 70.97% supported spend; v2 selects 17 creators, spends ₹5,98,000 and
+  predicts 258,575.9 views (change −167,037.9) with 70.23% supported spend,
+  dropping 7 and adding 1. The sunscreen brief selects 22 creators, spends
+  ₹10,00,000 and predicts 346,061.1 views with 71.4% supported spend; its ₹6L
+  refinement selects 20 creators, spends ₹6,00,000 and predicts 259,709.7
+  views with 73.5% supported spend. Unsupported selected creators are marked,
+  and an unattainable 70% target falls back to the highest supported share
+  with a stated shortfall. Immutable revisions, explanations, conflict holds
+  and approval are covered by tests (**164 backend passed** locally; **36
+  frontend tests** passed).
 - **App parity:** the deployed predictor uses the same shared blend formula and
   `w = 0.40` artifact value as the evaluation; the plan-level range is labelled
   as a plain sum of per-creator 80% bounds, not a joint 80% interval.
@@ -103,13 +107,13 @@ language and never invents metrics.
 6. Topic labels remain imbalanced and unverified: `other` is 1,177 of 2,622
    creators and `skincare` only 8; no improved fresh-50 evaluation was done.
 7. Optional Gemini parsing requires a runtime key and network access; live
-   Gemini measured 7.87 s create and 6.00 s refine (above the 3 s target; earlier
-   run before the category/tag change), while current local deterministic plans
-   measured 2.17–2.77 s create and 1.19–2.44 s refine. Gzip reduced local
-   responses from 241–290 KB decoded to about 19–22 KB; decoded payloads remain
-   large.
+   Gemini measured 7.87 s create and 6.00 s refine (above the 3 s target;
+   earlier run before the 70% supported-spend rule), while current local
+   deterministic plans under the 70% rule measured 1.50–1.87 s create and
+   1.41–1.59 s refine. Gzip reduced local responses from 254–308 KB decoded to
+   about 20–23 KB; decoded payloads remain large.
 8. Remote GitHub Actions run was not verified in this environment; local Ruff,
-   Pytest (162 passed), ESLint, 26 Node tests and Vite build evidence stands.
+   Pytest (164 passed), ESLint, 36 Node tests and Vite build evidence stands.
 
 ## Readiness and recommended next steps
 
