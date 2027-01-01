@@ -27,7 +27,7 @@ flowchart TD
     CAT --> OPT
     SNAP[(Committed Wikipedia trend snapshot<br/>through 2024-12-10)] --> TREND
     ART[(Tracked trained model artifact<br/>CC BY 4.0 attribution)] --> INTEL
-    RAW[Raw Candidate B dataset<br/>gitignored; rebuilding only] -. sandboxed scripts .-> ART
+    RAW[Raw fixed-age dataset<br/>gitignored; rebuilding only] -. sandboxed scripts .-> ART
     RAW -. sandboxed scripts .-> CAT
     FE -->|SPA fallback serves index.html<br/>for /creators etc.| HOST[Static host config<br/>Vercel rewrites / Netlify _redirects]
 ```
@@ -93,7 +93,7 @@ flowchart TD
 
 ## Data and model pipeline
 
-- Source: Candidate B, Zenodo record 14602718, `videos.pkl`, MD5
+- Source: Fixed-age YouTube dataset, Zenodo record 14602718, `videos.pkl`, MD5
   `c87a70e4ff0c437d58513f5e60830225`, licensed **CC BY 4.0**. The raw pickle is
   gitignored and is loaded only inside the sandboxed script wrapper.
 - The committed catalog contains aggregates for 2,622 pseudonymous creators.
