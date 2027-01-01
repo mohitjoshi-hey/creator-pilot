@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { AlertTriangle, BookOpen, ShieldCheck } from 'lucide-react'
 import type { CampaignOut, HealthOut } from '../types'
+import type { RouteId } from '../lib/router'
 import {
   ESTIMATE_DISCLOSURE,
   PRICING_DISCLOSURE,
@@ -9,6 +10,7 @@ import {
   estimateTitle,
   plainLanguage,
 } from '../lib/copy'
+import { ChangePlanLink } from '../components/ChangePlanLink'
 import { PageHeader } from '../components/PageHeader'
 import { Panel, StatusTag } from '../components/ui'
 
@@ -50,9 +52,11 @@ function EvalRow({ label, value }: { label: string; value: string }) {
 export function MethodologyPage({
   campaign,
   health,
+  onNavigate,
 }: {
   campaign: CampaignOut | null
   health: HealthOut | null
+  onNavigate: (route: RouteId) => void
 }) {
   const asOfDate = campaign?.as_of_date ?? health?.as_of_date ?? '2024-12-10'
   const revision = campaign?.current_revision ?? null
@@ -63,6 +67,7 @@ export function MethodologyPage({
       <PageHeader
         title="Methodology"
         description="How Creator Pilot interprets a brief, estimates performance, reads topic signals and allocates budget."
+        actions={campaign ? <ChangePlanLink onNavigate={onNavigate} /> : undefined}
       />
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_280px] lg:items-start">
@@ -204,14 +209,14 @@ export function MethodologyPage({
               </div>
             </ShowDetails>
             {caveats.length > 0 && (
-              <div className="rounded-md border border-amber-200 bg-amber-50 p-4 text-xs leading-5 text-amber-950">
-                <div className="font-semibold">Limitations attached to this campaign</div>
-                <ul className="mt-2 list-disc space-y-1 pl-4">
+              <ShowDetails>
+                <div className="font-semibold text-amber-950">Limitations attached to this campaign</div>
+                <ul className="mt-2 list-disc space-y-1 pl-4 text-xs leading-5 text-amber-950">
                   {caveats.map((caveat) => (
                     <li key={caveat}>{plainLanguage(caveat)}</li>
                   ))}
                 </ul>
-              </div>
+              </ShowDetails>
             )}
           </Section>
 
@@ -227,8 +232,8 @@ export function MethodologyPage({
                 <p className="mt-2 text-xs leading-5 text-slate-600">
                   On one full test snapshot (₹10,00,000 budget, same SIMULATED prices), the
                   model-optimised plan realised 11,717,944 approximate day-7 proxy views across
-                  11 creators (₹992,000 SIMULATED spend), while the most-followed greedy baseline
-                  realised 70,485,469 across 6 creators (₹999,000 SIMULATED spend). The model did
+                  11 creators (₹9,92,000 SIMULATED spend), while the most-followed greedy baseline
+                  realised 70,485,469 across 6 creators (₹9,99,000 SIMULATED spend). The model did
                   not win this single test; the most-followed plan captured one extreme
                   upper-tail video. Model picks had a higher realised median (170,726 vs 70,032).
                 </p>
@@ -339,7 +344,7 @@ export function MethodologyPage({
 
           <Section title="Data, privacy and as-of date">
             <p>
-              The performance dataset is Candidate B, Zenodo record 14602718, with daily
+              The performance dataset is the fixed-age YouTube dataset, Zenodo record 14602718, with daily
               view-count observations but no upload-date column, so outcomes use the approximate
               day-7 proxy. Raw data and model artifacts remain out of version control. Trend data
               is filtered to information on or before{' '}

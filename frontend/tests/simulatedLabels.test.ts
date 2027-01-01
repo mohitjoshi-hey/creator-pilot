@@ -17,10 +17,12 @@ test('price-based creator figures keep a visible SIMULATED label', () => {
   assert.match(history, /\(SIMULATED\)/)
 
   const summary = source('components/RecommendationSummary.tsx')
-  assert.match(summary, /in SIMULATED spend/)
+  assert.match(summary, /SIMULATED prices/)
+  assert.match(summary, /APPROXIMATE DAY-7 PROXY/)
 
   const planner = source('pages/PlannerPage.tsx')
-  assert.match(planner, /SIMULATED\s*\n?\s*planned spend/)
+  assert.match(planner, /SIMULATED prices/)
+  assert.match(planner, /APPROXIMATE DAY-7 PROXY/)
 
   const intelligence = source('components/IntelligenceTab.tsx')
   assert.match(intelligence, /Original hold cap/)

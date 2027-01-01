@@ -17,8 +17,8 @@ import type {
 } from '../types'
 import {
   REVIEW_DISCLOSURE,
+  agentAffectsPhrase,
   agentInputLabel,
-  estimateShortLabel,
   featureLabel,
   plainLanguage,
   selectionStatusLabel,
@@ -271,7 +271,7 @@ function CreatorRow({
           )}
           {affectedEffects.map((effect) => (
             <StatusTag key={effect.agent} tone="accent">
-              {agentInputLabel(effect.agent)} affects this pick
+              {agentAffectsPhrase(effect.agent)}
             </StatusTag>
           ))}
           {item.conflict.active && <StatusTag tone="warning">Agents disagree · payment hold</StatusTag>}
@@ -765,14 +765,8 @@ export function CreatorsTab({
         <div>
           <h2 className="text-base font-semibold text-slate-950">Creator review</h2>
           <p className="mt-1 max-w-3xl text-sm leading-5 text-slate-500">
-            {estimateShortLabel(campaign.predictor_mode, revision.prediction_label)} are
-            approximate and based on an approximate day-7 proxy. Prices are simulated estimates.{' '}
             {REVIEW_DISCLOSURE}
           </p>
-          <div className="mt-2 flex flex-wrap items-center gap-1.5">
-            <StatusTag tone="accent">APPROXIMATE DAY-7 PROXY</StatusTag>
-            <StatusTag tone="warning">SIMULATED prices</StatusTag>
-          </div>
         </div>
       </div>
 

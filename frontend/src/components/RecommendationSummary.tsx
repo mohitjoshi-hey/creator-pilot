@@ -35,6 +35,17 @@ export function RecommendationSummary({
     .sort((a, b) => b.allocation_inr - a.allocation_inr)
   const visible = selected.slice(0, 3)
   const remaining = selected.length - visible.length
+  const remainingExamples = selected
+    .slice(visible.length, visible.length + 3)
+    .map((item) => item.creator_id)
+  const remainingLabel =
+    remaining <= 0
+      ? ''
+      : remainingExamples.length === 0
+        ? `Plus ${remaining} more selected creator${remaining === 1 ? '' : 's'} in the full plan.`
+        : remainingExamples.length < remaining
+          ? `Plus ${remaining} more selected creator${remaining === 1 ? '' : 's'}; ${remainingExamples.length} example${remainingExamples.length === 1 ? '' : 's'} shown: ${remainingExamples.join(', ')} (${remaining - remainingExamples.length} more not listed).`
+          : `Plus ${remaining} more selected creator${remaining === 1 ? '' : 's'}: ${remainingExamples.join(', ')}.`
   const approved = campaign.status === 'approved'
   const allocatedShare =
     revision.budget_inr > 0
@@ -105,7 +116,7 @@ export function RecommendationSummary({
           </div>
           <h2 className="mt-1 text-xl font-semibold tracking-[-0.02em] text-slate-950">
             {selected.length > 0
-              ? `Back ${selected.length} creator${selected.length === 1 ? '' : 's'} with ${formatInr(revision.allocated_inr)} in SIMULATED spend`
+              ? `Back ${selected.length} creator${selected.length === 1 ? '' : 's'} with ${formatInr(revision.allocated_inr)} in planned spend`
               : 'No creators selected in this revision'}
           </h2>
           <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-700">
@@ -116,7 +127,7 @@ export function RecommendationSummary({
                 <span className="font-medium tabular-nums text-slate-950">
                   {formatInr(revision.allocated_inr)}
                 </span>{' '}
-                of SIMULATED spend ({allocatedShare.toFixed(1)}% used;{' '}
+                of planned spend ({allocatedShare.toFixed(1)}% used;{' '}
                 <span className="font-medium tabular-nums text-slate-950">
                   {formatInr(revision.remaining_inr)}
                 </span>{' '}
@@ -203,17 +214,13 @@ export function RecommendationSummary({
                   <span className="font-medium text-slate-950">
                     {formatInr(item.allocation_inr)}
                   </span>{' '}
-                  SIMULATED · {formatViews(item.predicted_views)} views (
+                  · {formatViews(item.predicted_views)} views (
                   {formatViews(item.lower_views)} – {formatViews(item.upper_views)})
                 </span>
               </li>
             ))}
           </ul>
-          {remaining > 0 && (
-            <p className="mt-1 text-xs text-slate-500">
-              Plus {remaining} more selected creator{remaining === 1 ? '' : 's'} in the full plan.
-            </p>
-          )}
+          {remainingLabel && <p className="mt-1 text-xs text-slate-500">{remainingLabel}</p>}
         </div>
       )}
 
@@ -272,11 +279,16 @@ export function RecommendationSummary({
         </div>
       </div>
 
-      <p className="mt-3 text-xs leading-5 text-slate-500">
-        {plainLanguage(estimateMethodNote(campaign.predictor_mode, revision.prediction_label))}{' '}
-        {ESTIMATE_DISCLOSURE} {PRICING_DISCLOSURE} The upper and lower totals are a plain sum of
-        per-creator 80% bounds, not a joint campaign interval.
-      </p>
+      <details className="mt-3 rounded-md border border-slate-200 bg-slate-50 px-4 py-3">
+        <summary className="cursor-pointer text-xs font-medium text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/50">
+          Show details
+        </summary>
+        <p className="mt-2 text-xs leading-5 text-slate-500">
+          {plainLanguage(estimateMethodNote(campaign.predictor_mode, revision.prediction_label))}{' '}
+          {ESTIMATE_DISCLOSURE} {PRICING_DISCLOSURE} The upper and lower totals are a plain sum of
+          per-creator 80% bounds, not a joint campaign interval.
+        </p>
+      </details>
     </Panel>
   )
 }

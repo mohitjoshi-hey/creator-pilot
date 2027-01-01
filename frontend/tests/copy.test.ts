@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
+  agentAffectsPhrase,
   agentInputLabel,
   estimateMethodNote,
   estimateTitle,
@@ -39,6 +40,12 @@ test('technical status and input names map to plain labels', () => {
   assert.equal(timingStatusLabel('rising_into_go_live'), 'Rising into go-live')
   assert.equal(agentInputLabel('trend_scout'), 'Topic trends')
   assert.equal(selectionStatusLabel('blocked_by_conflict_cap'), 'Payment hold pending review')
+})
+
+test('agent effect labels use correct singular and plural grammar', () => {
+  assert.equal(agentAffectsPhrase('campaign_auditor'), 'Quality review affects this pick')
+  assert.equal(agentAffectsPhrase('influencer_intel'), 'Performance estimates affect this pick')
+  assert.equal(agentAffectsPhrase('trend_scout'), 'Topic trends affect this pick')
 })
 
 test('creator detail model feature names map to plain words', () => {

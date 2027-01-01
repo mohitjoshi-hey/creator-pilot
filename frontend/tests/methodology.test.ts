@@ -66,3 +66,12 @@ test('methodology measured numbers match the report values', () => {
     assert.ok(page.includes(expected), `missing ${expected}`)
   }
 })
+
+test('methodology copy avoids internal dataset labels and uses Indian currency grouping', () => {
+  assert.doesNotMatch(page, /Candidate B/)
+  assert.match(page, /fixed-age YouTube dataset/)
+  assert.ok(page.includes('₹9,92,000'))
+  assert.ok(page.includes('₹9,99,000'))
+  assert.doesNotMatch(page, /₹992,000|₹999,000/)
+  assert.match(page, /<ChangePlanLink/)
+})

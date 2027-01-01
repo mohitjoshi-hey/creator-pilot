@@ -71,7 +71,7 @@ export function AssistantReply({
           )}
 
           <div className="mt-3 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs leading-5 text-slate-600">
-            <div className="font-medium text-slate-700">What I understood</div>
+            <div className="font-medium text-slate-700">How I read your message</div>
             <p className="mt-0.5">
               {understoodSummary(response)}
               {response.route === 'change_plan' && response.changed.length === 0

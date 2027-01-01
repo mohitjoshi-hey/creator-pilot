@@ -1,5 +1,6 @@
 import type { CampaignOut } from '../types'
 import type { RouteId } from '../lib/router'
+import { ChangePlanLink } from '../components/ChangePlanLink'
 import { InsightsContent } from '../components/IntelligenceTab'
 import { PageHeader } from '../components/PageHeader'
 import { RevisionStatusLine } from '../components/RevisionStatusLine'
@@ -18,9 +19,12 @@ export function InsightsPage({
         title="Campaign Insights"
         description="Expected performance, emerging topic interest and review signals behind the plan."
         actions={
-          <Button size="sm" variant="secondary" onClick={() => onNavigate('creators')}>
-            Open creators
-          </Button>
+          <>
+            <ChangePlanLink onNavigate={onNavigate} />
+            <Button size="sm" variant="secondary" onClick={() => onNavigate('creators')}>
+              Open creators
+            </Button>
+          </>
         }
       />
       <RevisionStatusLine campaign={campaign} onOpenOverview={() => onNavigate('overview')} />
