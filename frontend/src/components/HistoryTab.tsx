@@ -42,7 +42,7 @@ function RevisionDiff({
       deltaValue: budgetDelta,
     },
     {
-      label: 'Planned spend (simulated)',
+      label: 'Planned spend (SIMULATED)',
       before: formatInr(previous.allocated_inr),
       after: formatInr(current.allocated_inr),
       delta: signedInr(allocatedDelta),
@@ -171,7 +171,7 @@ export function HistoryTab({ campaign }: { campaign: CampaignOut }) {
                         <span className="text-right text-xs text-slate-500">
                           {String(item.category_name)} ·{' '}
                           <span className="tabular-nums">
-                            {formatInr(Number(item.allocation_inr))}
+                            {formatInr(Number(item.allocation_inr))} (SIMULATED)
                           </span>
                         </span>
                       </li>
@@ -206,7 +206,7 @@ export function HistoryTab({ campaign }: { campaign: CampaignOut }) {
                         <span className="text-right text-xs text-slate-500">
                           {String(item.category_name)} ·{' '}
                           <span className="tabular-nums">
-                            {formatInr(Number(item.allocation_inr))}
+                            {formatInr(Number(item.allocation_inr))} (SIMULATED)
                           </span>
                         </span>
                       </li>
@@ -292,7 +292,7 @@ export function HistoryTab({ campaign }: { campaign: CampaignOut }) {
                 <th className="px-5 py-2.5 text-xs font-medium text-slate-500">Version</th>
                 <th className="px-4 py-2.5 text-xs font-medium text-slate-500">Budget</th>
                 <th className="px-4 py-2.5 text-xs font-medium text-slate-500">
-                  Planned spend (simulated)
+                  Planned spend (SIMULATED)
                 </th>
                 <th className="px-4 py-2.5 text-xs font-medium text-slate-500">Creators</th>
                 <th className="px-4 py-2.5 text-xs font-medium text-slate-500">
@@ -324,7 +324,7 @@ export function HistoryTab({ campaign }: { campaign: CampaignOut }) {
                       {formatInr(item.budget_inr)}
                     </td>
                     <td className="px-4 py-3 tabular-nums text-slate-700">
-                      {formatInr(item.allocated_inr)}
+                      {formatInr(item.allocated_inr)} (SIMULATED)
                     </td>
                     <td className="px-4 py-3 tabular-nums text-slate-700">
                       {item.selected_creator_ids.length}

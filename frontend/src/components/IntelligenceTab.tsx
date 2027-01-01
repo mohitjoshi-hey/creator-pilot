@@ -545,6 +545,7 @@ export function InsightsContent({
                         </StatusTag>
                         <span className="text-xs text-amber-900">
                           {conflict.override_applied ? 'Original hold cap ' : 'Current hold '}
+                          SIMULATED{' '}
                           {formatInr(
                             Number(
                               (conflict.override_applied

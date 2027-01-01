@@ -216,12 +216,12 @@ function CreatorRow({
             </div>
           </div>
           <div>
-            <dt className="text-xs text-slate-500">Allocation</dt>
+            <dt className="text-xs text-slate-500">Simulated allocation</dt>
             <dd className="mt-0.5 font-semibold tabular-nums text-slate-900">
               {formatInr(item.allocation_inr)}
             </dd>
             <div className="text-xs tabular-nums text-slate-500">
-              simulated price {formatInr(item.simulated_price_inr)} · value/₹{' '}
+              Simulated price {formatInr(item.simulated_price_inr)} · value/₹{' '}
               {item.value_per_rupee.toFixed(2)}
             </div>
           </div>
@@ -295,8 +295,8 @@ function CreatorRow({
               <div className="mt-1.5 text-xs leading-5 text-amber-800">
                 {item.conflict.spend_cap_inr !== null &&
                   (item.conflict.spend_cap_enforced
-                    ? `Enforced hold: ${formatInr(item.conflict.effective_spend_cap_inr ?? item.conflict.spend_cap_inr)} until a human confirms review. `
-                    : `Original hold cap: ${formatInr(item.conflict.spend_cap_inr)} (lifted after human review). `)}
+                    ? `Enforced hold: SIMULATED ${formatInr(item.conflict.effective_spend_cap_inr ?? item.conflict.spend_cap_inr)} until a human confirms review. `
+                    : `Original hold cap: SIMULATED ${formatInr(item.conflict.spend_cap_inr)} (lifted after human review). `)}
                 {item.conflict.override_applied && item.conflict.override_note
                   ? plainLanguage(item.conflict.override_note)
                   : ''}
@@ -619,7 +619,7 @@ function WhyNotPanel({
                 </dd>
               </div>
               <div>
-                <dt className="text-slate-500">Value per ₹</dt>
+                <dt className="text-slate-500">Value per ₹ (simulated)</dt>
                 <dd className="mt-1 font-semibold tabular-nums text-slate-950">
                   {active.value_per_rupee}
                 </dd>
