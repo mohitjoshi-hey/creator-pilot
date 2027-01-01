@@ -164,6 +164,9 @@ Backend (`.env.example` documents names only; never commit a filled `.env`):
 
 - `GEMINI_API_KEY`: optional; enables Gemini language understanding/explanation.
 - `GEMINI_MODEL`: optional model code (default `gemini-3.5-flash-lite`).
+- `GEMINI_TIMEOUT_MS`: user-facing Gemini wait in milliseconds (default `6000`).
+  The SDK HTTP deadline stays at least `10000` because the SDK rejects shorter
+  deadlines; after the wait, the deterministic fallback is used.
 - `GEMINI_QUOTA_COOLDOWN_SECONDS`: fallback cooldown after a free-tier quota
   limit (default `60`).
 - `FRONTEND_URL`: allowed frontend origin(s), comma-separated. When unset,
@@ -298,14 +301,18 @@ npm test
 npm run build
 ```
 
-Latest local verification: backend **145 passed**, Ruff clean; frontend lint
-clean, **15** tests passed, production build succeeded (only the existing
->500 kB chunk-size warning). A fresh working-tree copy with no `.env` also
-installed and ran these steps; with Gemini unset, `/health` reported
+Latest local verification (2027-01-01): backend **152 passed**, Ruff clean;
+frontend lint clean, **26** tests passed, production build succeeded with no
+chunk-size warning (the chart-heavy Insights page is lazy-loaded; main JS
+403 kB, lazy Insights 439 kB). Headless Chrome click checks against the local
+backend and production preview covered the no-campaign planner landing,
+creator search, conflict override, chat questions, page refreshes, wrong-address
+fallback and reload after a backend restart. A fresh working-tree copy with no
+`.env` also installed and ran these steps; with Gemini unset, `/health` reported
 `trained_model: true` / `llm_available: false`, an HTTP create → refine →
 approve flow survived a backend restart in SQLite, and Vite preview served
 `index.html` for `/creators` and the other routes. CI runs the same checks on
-Python 3.14 and Node 22 via `.github/workflows/ci.yml`.
+Python 3.14 and Node 22 via `.github/workflows/ci.yml`, including `npm test`.
 
 ## Privacy
 

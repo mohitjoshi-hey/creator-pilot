@@ -1,6 +1,6 @@
 # Creator Pilot — Submission Report
 
-**As-of date:** 2024-12-10 · **Measured on:** 2026-12-31 · **Product:** AI-native
+**As-of date:** 2024-12-10 · **Measured on:** 2027-01-01 · **Product:** AI-native
 creator campaign planning and optimisation for YouTube (India, INR).
 
 Creator Pilot turns one natural-language campaign brief into a budgeted,
@@ -149,13 +149,21 @@ only a proxy.
 “We are launching a sunscreen for college students and we have ₹10 lakh.”
 produced 19 selected creators, ₹10,00,000 SIMULATED allocated, predicted total
 **357,759.3** views (plain sum of per-creator 80% bounds 33,449–3,824,716;
-APPROXIMATE DAY-7 PROXY). “Reduce budget to ₹6 lakh.” produced v2 with 15
-creators, ₹6,00,000 SIMULATED allocated, predicted total **269,128.6** views
-(delta −88,630.7; bounds 25,162–2,877,195), dropped 5 creators and added 1,
-and preserved revision history. Approval recorded “Approved revision v2
-(15 creators, ₹600,000 simulated spend).” Measured locally with SQLite
-persistence: create ≈2.3 s and refine ≈2.1 s (both under 3 s on an unloaded
-machine; network latency for Gemini can add time when enabled).
+APPROXIMATE DAY-7 PROXY). The AI-productivity brief gave a different plan
+(topics study/tech, 14 selected creators, 577,112.5 views) with zero selected
+creator overlap. “Reduce budget to ₹6 lakh.” produced v2 with 15 creators,
+₹6,00,000 SIMULATED allocated, predicted total **269,128.6** views (delta
+−88,630.7; bounds 25,162–2,877,195), dropped 5 creators and added 1, and
+preserved revision history. Approval recorded “Approved revision v2 (15
+creators, ₹600,000 simulated spend).”
+
+Local deterministic timings (Gemini disabled) ranged from 1.26–2.20 s for
+refinements and 1.44–3.04 s for creates across briefs and fresh runs; one cold
+request was 3.04 s. With live Gemini (`gemini-3.5-flash-lite`), create took
+7.87 s (plan 2.23 s, solve 175 ms) and refine took 6.00 s (plan 1.64 s, solve
+122 ms), so the under-3 s target is **not met** with live network latency.
+Gzip compressed live wire responses from 248,744 to 19,762 bytes (create) and
+234,197 to 19,247 bytes (refine); decoded payloads are unchanged.
 
 ## 4. Product, deployment and evidence
 
@@ -180,14 +188,17 @@ and clears the saved ID only on 404, not timeout/network errors. The live host
 URL itself must be connected to the user's hosting account and verified in a
 private window; it is not fabricated here.
 
-Checks on 2027-01-01: backend **145 passed**, Ruff lint/format clean; frontend
-lint clean, **15** Node tests passed, production build succeeded (existing
->500 kB chunk warning only). A fresh working-tree copy with no `.env` installed
-from the README commands; with Gemini unset, `/health` reported
-`trained_model: true` and `llm_available: false`, HTTP create → refine → approve
-persisted across a restart in SQLite, and Vite preview served `index.html` for
-`/creators` and the other routes. These are local results; remote CI and live
-host verification are separate steps.
+Checks on 2027-01-01: backend **152 passed**, Ruff lint/format clean; frontend
+lint clean, **26** Node tests passed, production build succeeded with no
+chunk-size warning (Insights page lazy-loaded; main JS 403 kB, lazy Insights
+439 kB). A fresh working-tree copy with no `.env` installed from the README
+commands; with Gemini unset, `/health` reported `trained_model: true` and
+`llm_available: false`, HTTP create → refine → approve persisted across a
+restart in SQLite, and Vite preview served `index.html` for `/creators` and the
+other routes. Headless Chrome click checks on the local preview covered creator
+search, conflict override, chat questions, refreshing every page, wrong-address
+fallback and reload after backend restart. These are local results; remote CI
+and live host verification are separate steps.
 
 ## 5. Limitations and assumptions
 
@@ -208,9 +219,14 @@ host verification are separate steps.
 - Trend Scout is a Wikipedia attention proxy and did not beat its naive
   backtest on mean error. Auditor flags require human review and are not
   accusations.
+- Topic labels are heavily imbalanced (`other` 1,177 of 2,622; `skincare` 8),
+  a 50-label review flagged likely mislabels, attempts to improve labels were
+  rejected because coverage worsened, and no improved labelling was evaluated
+  on a fresh 50-creator sample. The views model was not changed.
 - Optional Gemini parsing requires a runtime key and network; free-tier quotas
-  can trigger the deterministic fallback notice. A 50-label manual topic check
-  remains pending manager review (the earlier 27/30 number was Gemini
-  self-consistency, not accuracy).
+  can trigger the deterministic fallback notice, and live Gemini latency kept
+  create/refine above the 3 s target. A 50-label manual topic check remains
+  pending manager review (the earlier 27/30 number was Gemini self-consistency,
+  not accuracy).
 - Only YouTube is supported; no real creator outreach or market price feed is
   included.

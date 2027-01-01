@@ -141,16 +141,19 @@ modified for this milestone.
 
 ## 5. Tests performed
 
-- **Backend tests (current repository after Prompt 5):**
-  `backend/.venv/bin/python -m pytest -q` — `132 passed`.
+- **Backend tests (current repository after Prompt 6):**
+  `DATABASE_URL=:memory: backend/.venv/bin/python -m pytest -q` — `152 passed`.
 - The browser interaction checks below were run during the original frontend
-  refinement milestone against that milestone's backend; they were not re-run
-  as part of Prompt 5. Current frontend lint/build checks pass.
+  refinement milestone against that milestone's backend; Prompt 6 later added
+  targeted headless Chrome click checks for creator search, conflict override,
+  chat questions, page refreshes, wrong-address fallback and reload after a
+  backend restart (see `docs/REPORT.md`). Current frontend lint/test/build
+  checks pass (`26` Node tests).
 - **Frontend lint:** `npm run lint` in `frontend/` — passed with no reported
   errors or warnings.
 - **Frontend production build:** `npm run build` in `frontend/` — passed
-  (`tsc -b && vite build`). Vite reports the existing large-chunk advisory for
-  the main JS bundle; there are no build errors.
+  (`tsc -b && vite build`) with no large-chunk warning: the chart-heavy
+  Insights page is lazy-loaded (main JS 403 kB, lazy Insights 439 kB).
 - **Actual browser interaction test:** ran headless Google Chrome via the
   Chrome DevTools Protocol against a live local FastAPI backend and the
   production Vite preview. The script exercised:
@@ -176,9 +179,9 @@ was run.
 
 ## 6. Remaining UI limitations
 
-- The main Vite bundle is still above 500 kB after minification because
-  Recharts and the application are bundled together; route/tab-level code
-  splitting is a future optimisation.
+- Prompt 6 update: the chart-heavy `InsightsPage` now loads lazily, so no
+  chunk exceeds 500 kB (main 403 kB, lazy Insights 439 kB). Further tab-level
+  splitting remains optional.
 - Charts show the top 12 selected creators rather than all selected creators or
   a separate budget-distribution chart; the full rows remain in the Creators
   tab.

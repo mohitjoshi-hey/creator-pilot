@@ -1,6 +1,7 @@
 # Creator Pilot — Measured Report
 
-As-of date: **2024-12-10**. Last updated: **2026-12-31** for the Prompt 5
+As-of date: **2024-12-10**. Last updated: **2027-01-01** for the Prompt 6
+hardening pass and topic-label limits; core evidence remains the Prompt 5
 history-aware blend evaluation. Every number below is a measured output from the
 repository scripts and tests in `docs/research/`; nothing is fabricated.
 `PARTIAL` and pending items are marked explicitly.
@@ -421,8 +422,9 @@ backend/.venv/bin/python -m pytest -q backend/tests/test_optimizer.py backend/te
   Travel +3.78% stable; Student life and Other have insufficient data/neutral
   effect. Rolling-origin backtest over 33 windows: model MAE 0.1684 vs naive
   0.1648, RMSE 0.2106 vs 0.2070, model wins 18 vs naive 15 — the model does
-  not beat the naive baseline on mean error, reported honestly. Wikipedia
-  attention is only a proxy.
+  not beat the naive baseline on mean error, reported honestly. Do not
+  oversell Trend Scout: it is a bounded proxy signal, not a demonstrated edge.
+  Wikipedia attention is only a proxy.
 - **Influencer Intel:** trained LightGBM with history-aware blend, 80%
   split-conformal intervals, feature contributions, history comparison and
   honest insufficient-history messaging.
@@ -450,7 +452,11 @@ python3 scripts/fetch_trends.py   # network required to refresh snapshot
   include/exclude directives, YouTube-only platform warning, missing-budget
   default warning.
 - Optional Gemini intent parsing with deterministic fallback; `llm_available`
-  and `llm_model` are reported by `/health` without exposing the key.
+  and `llm_model` are reported by `/health` without exposing the key. Each
+  Gemini call has a user-facing wait of `GEMINI_TIMEOUT_MS` (default `6000` ms)
+  enforced by a daemon-thread wrapper; the SDK HTTP deadline stays at least
+  `10000` ms because the SDK rejects shorter deadlines. Timeouts and failures
+  fall back to deterministic output and log only the exception type.
 - Plan UI shows budget, allocation, predicted views with 80% ranges, feature
   explanations, blend/history caveats, simulated pricing labels, agent panels,
   conflict banners and revision history.
@@ -462,6 +468,9 @@ python3 scripts/fetch_trends.py   # network required to refresh snapshot
   trade-off; "What was given up?" with dropped/added creators and opportunity
   cost; "What could prove this wrong?" with lower-bound, insufficient-history,
   review-flag, trend-proxy and simulated-pricing falsification evidence.
+- Agent effects are never forced: when Trend Scout or the Auditor changes no
+  allocation for a brief, the UI labels that input's effect **"No change"** and
+  the explanation says the plan is unchanged.
 
 Proving commands:
 
@@ -492,11 +501,30 @@ cd frontend && npm run lint && npm run build
     ₹25,000). Overlap = 10 creators.
   - Approval message: "Approved revision v2 (11 creators, ₹599,000 simulated
     spend)." Revision history is preserved.
-- Deterministic service timings measured locally: create campaign 1.117 s;
-  refine to ₹6 lakh 0.861 s (both under 3 seconds). When optional Gemini
-  parsing is enabled in a local environment, network latency can add to the
-  request (observed ~4.1 s for create in one ad-hoc API check); the
-  deterministic fallback remains available.
+- Brief sensitivity measured locally with the trained model and Gemini
+  disabled: the sunscreen brief produced topics skincare/beauty/student life,
+  19 selected creators, ₹10,00,000 SIMULATED allocated and 357,759.3 predicted
+  proxy views; the AI-productivity brief produced topics study/tech, 14 selected
+  creators, ₹9,98,000 SIMULATED allocated and 577,112.5 predicted proxy views.
+  Selected creator overlap and topic overlap were both 0.
+- Local deterministic timings (fresh process, Gemini disabled): sunscreen
+  create 3.04 s cold then refine 1.49 s; AI create 1.44 s then refine 1.26 s.
+  An earlier fresh run measured AI create 2.62 s / refine 2.20 s and sunscreen
+  create 1.58 s / refine 1.01 s. Most deterministic requests are under 3 s once
+  warm, but one cold request measured 3.04 s, so the under-3 s target is not
+  guaranteed.
+- Live Gemini (`gemini-3.5-flash-lite` available, 2027-01-01): create wall
+  7.87 s (plan 2.23 s, solve 175 ms, `brief_source=ai`, 14 selected); refine
+  wall 6.00 s (plan 1.64 s, solve 122 ms, `assistant_source=ai`, v2). An
+  earlier live run measured 5.36 s create and 8.54 s refine. The under-3 s
+  target is **not met** when live Gemini latency is included; worst-case wait when
+  Gemini stalls is the 6 s user timeout plus deterministic plan time, then
+  fallback.
+- Gzip (`GZipMiddleware(minimum_size=1000)`) reduces wire bytes without
+  changing payload contents: live create 248,744 B decoded → 19,762 B
+  `Content-Length` (≈12.6× smaller), live refine 234,197 B → 19,247 B; local
+  sunscreen create 225,639 B → 18,576 B. The decoded JSON payload is still
+  large; gzip improves transfer size only.
 
 Proving command:
 
@@ -514,8 +542,9 @@ backend/.venv/bin/python -m pytest -q backend/tests/test_api.py backend/tests/te
   shows both pieces of evidence and states it is a flag for human review, not
   an accusation. The manager may override only after explicitly confirming a
   human review; override creates a new revision, makes the creator eligible
-  and keeps the original evidence visible. (This supersedes the earlier
-  10%-of-budget cap, which did not block normally priced creators.)
+  and keeps the original evidence visible. (This ₹0 hold rule supersedes the
+  earlier 10%-of-budget cap described in older drafts, which did not block
+  normally priced creators.)
 - Default demo goal (AI productivity app, ₹10 lakh, topics study + tech)
   measured with the trained model: 54 catalog profiles carry auditor flags;
   **6** relevant rising-topic + flagged creators are active conflicts and are
@@ -576,24 +605,36 @@ git status --short
 
 **Status: DONE locally; remote CI run not verified.**
 
-- Backend tests: **145 passed** (`backend/.venv/bin/python -m pytest -q`).
-  Coverage includes parser, optimizer budget/mandatory/excluded/cap and
-  prediction sensitivity, conflict/auditor/history/explanations/revisions/
+- Backend tests: **152 passed** (`DATABASE_URL=:memory: .venv/bin/python -m
+  pytest -q`). Coverage includes parser, optimizer budget/mandatory/excluded/cap
+  and prediction sensitivity, conflict/auditor/history/explanations/revisions/
   approval, API health and ₹10L→₹6L flow/approval, dataset/model/campaign
-  evidence, Prompt 5 blend/calibration/robustness/failure/privacy checks and
-  plan-sum wording.
+  evidence, Prompt 5 blend/calibration/robustness/failure/privacy checks,
+  plan-sum wording and Prompt 6 hardening checks.
 - Local checks:
   - Backend Ruff lint and format checks → clean (after final code/test edits).
-  - Backend pytest → `145 passed`.
-  - Frontend `npm run lint` → clean; `npm test` → `15 passed`; `npm run build`
-    → built successfully (Vite warns bundle chunk > 500 kB; not an error).
+  - Backend pytest → `152 passed`.
+  - Frontend `npm run lint` → clean; `npm test` → `26 passed`; `npm run build`
+    → built successfully with no chunk-size warning (lazy-loaded Insights page;
+    main JS 403 kB, lazy Insights 439 kB).
   - Fresh-clone verification from the README commands: dependencies installed,
     backend `/health` returned `trained_model: true` and `llm_available: false`
     with Gemini unset, HTTP create → refine → approve succeeded and survived a
     backend restart through SQLite, and Vite preview served the app shell for
     `/creators` and all product routes.
+  - Headless Chrome click checks (Prompt 6, local backend + production preview):
+    opening `/` with no campaign showed the planner brief; generating the AI
+    brief created v1; creator search for `skincare` returned 8 matches; the
+    conflict override button on CP-966 created revision v2 with
+    `override_applied=true`; chat answered “Why this creator? CP-1475” and a
+    free-text go-live what-if without changing the plan; refreshing `/overview`,
+    `/creators`, `/campaign-insights`, `/campaign-history`, `/campaign-planner`
+    and `/methodology` succeeded; `/definitely-wrong-address` fell back to
+    Overview; after restarting the backend on the same SQLite file, reload
+    restored revision v2 with no error; runtime exceptions = 0.
 - CI: `.github/workflows/ci.yml` runs Python 3.14 Ruff lint/format/Pytest and
-  Node 22 `npm ci`/lint/build. Remote GitHub Actions run is not verified here.
+  Node 22 `npm ci`/lint/`npm test`/build. Remote GitHub Actions run is not
+  verified here.
 - Drafted deployment-readiness documents: `docs/SYSTEM_DESIGN.md`,
   `docs/SUBMISSION_REPORT.md` and `docs/VIDEO_SCRIPT.md`. The live hosted URL,
   PDF export and recorded two-minute video still require the submission account
@@ -636,3 +677,32 @@ cd ../frontend && npm run lint && npm test && npm run build
     27/30 number is Gemini self-consistency, not accuracy.
 
 **Weight sensitivity:** an earlier calibration-only run with a different creator split chose w=0.85 (212 history rows); the final split chose w=0.40. No test data was used in either, but the weight depends strongly on the split.
+
+### Limits — topic labelling and fresh-50 review (Prompt 6 item 16)
+
+- The 2,622-creator catalog topic distribution is heavily imbalanced and
+  `other` dominates: `other` 1,177, `gaming` 476, `tech` 207, `fitness` 173,
+  `travel` 171, `food` 115, `finance` 98, `beauty` 93, `study` 79,
+  `student life` 25, `skincare` 8. Catalog metadata records 710
+  keyword-labelled and 1,912 Gemini-labelled creators.
+- A review of the original 50-label sample flagged many likely mislabels, some
+  high-confidence (such as children's cartoons as travel and dance/craft
+  channels as beauty or study). These labels feed the campaign relevance
+  filter.
+- Attempts to improve the labels (a keyword relabel v2 and a Gemini audit)
+  worsened label coverage and were rejected; `scripts/build_demo_catalog.py`
+  and `backend/app/data/demo_creators.json` were left unchanged.
+- The original sample in `docs/research/topic_manual_check_50.json` is
+  untouched with null manual fields. No improved labelling was evaluated on a
+  fresh 50-creator sample, and the views model was not changed. This remains a
+  documented limitation; no claim of improved topic accuracy or human
+  ground-truth accuracy is made.
+
+### Limits — response time and size (Prompt 6 item 22)
+
+- The under-3 s plan target is **not** guaranteed with live Gemini: measured
+  7.87 s create and 6.00 s refine wall time. A stalled Gemini call waits up to
+  the 6 s user timeout plus deterministic plan time before falling back.
+- Local deterministic requests mostly ran under 3 s, but one cold create
+  measured 3.04 s. Gzip reduces wire transfer to about 18–20 KB, while the
+  decoded JSON payload remains about 225–249 KB; results are unchanged.

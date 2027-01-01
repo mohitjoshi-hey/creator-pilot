@@ -1,8 +1,8 @@
 # Creator Pilot — Conclusion
 
-Date: 2026-12-31. As-of date: **2024-12-10**. This conclusion is derived only
+Date: 2027-01-01. As-of date: **2024-12-10**. This conclusion is derived only
 from the measured evidence in `docs/research/`, `docs/REPORT.md` and the
-repository code and test suite.
+repository code and test suite, updated for the Prompt 6 hardening pass.
 
 ## Overall conclusion
 
@@ -52,7 +52,7 @@ language and never invents metrics.
   577,112.5 views; v2 selects 11 creators, spends ₹5,99,000 and predicts
   337,934.6 views (change −239,177.9), dropping 4 and adding 1 creator.
   Immutable revisions, explanations, conflict holds and approval are covered by
-  tests (**132 passed** locally).
+  tests (**152 backend passed** locally; **26 frontend tests** passed).
 - **App parity:** the deployed predictor uses the same shared blend formula and
   `w = 0.40` artifact value as the evaluation; the plan-level range is labelled
   as a plain sum of per-creator 80% bounds, not a joint 80% interval.
@@ -83,7 +83,10 @@ language and never invents metrics.
 - **Causal trend impact:** Wikipedia attention is only a proxy and has not been
   shown to translate into creator audience or conversion growth.
 - **Topic label accuracy:** the 50-label manual topic check is still
-  `pending_manual_review`; no human accuracy result exists yet.
+  `pending_manual_review`; no human accuracy result exists yet. Topic labels are
+  also heavily imbalanced (`other` 1,177 of 2,622; `skincare` 8); attempted
+  relabelling worsened coverage and no improved labelling was evaluated on a
+  fresh 50-creator sample.
 
 ## Limitations to carry forward
 
@@ -94,11 +97,15 @@ language and never invents metrics.
 4. Global split-conformal intervals are not group-conditional by history count.
 5. The earlier 27/30 number is Gemini self-consistency, not ground truth; the
    manager has not yet completed the 50-label manual check.
-6. Optional Gemini parsing requires a runtime key and network access; local
-   deterministic plans measured 1.117 s (create) and 0.861 s (refine), while
-   one ad-hoc API check with Gemini enabled took ~4.1 s due to network latency.
-7. Remote GitHub Actions run was not verified in this environment; local Ruff,
-   Pytest (132 passed), ESLint and Vite build evidence stands.
+6. Topic labels remain imbalanced and unverified: `other` is 1,177 of 2,622
+   creators and `skincare` only 8; no improved fresh-50 evaluation was done.
+7. Optional Gemini parsing requires a runtime key and network access; live
+   Gemini measured 7.87 s create and 6.00 s refine (above the 3 s target), while
+   local deterministic plans measured 1.44–3.04 s create and 1.01–2.20 s refine
+   across runs. Gzip reduced live wire responses to about 19 KB but decoded
+   payloads remain about 225–249 KB.
+8. Remote GitHub Actions run was not verified in this environment; local Ruff,
+   Pytest (152 passed), ESLint, 26 Node tests and Vite build evidence stands.
 
 ## Readiness and recommended next steps
 
