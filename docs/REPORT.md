@@ -41,8 +41,9 @@ repository scripts and tests in `docs/research/`; nothing is fabricated.
   `duration`. **No upload-date column.**
 - Committed research evidence contains aggregates only. The committed catalog
   in `backend/app/data/demo_creators.json` has **2,622** pseudonymous profiles
-  (`CP-001`…`CP-2622`), matching the current test-period pool; raw files and
-  model artifacts remain gitignored.
+  (`CP-001`…`CP-2622`), matching the current test-period pool; raw files remain
+  gitignored while the trained model artifact is tracked with CC BY 4.0
+  attribution.
 
 Proving command:
 
@@ -129,9 +130,10 @@ python3 scripts/run_evaluation.py
 - Per-creator feature explanations use LightGBM `pred_contrib`; history
   comparison reports insufficient history when fewer than 3 completed earlier
   approximate outcomes exist.
-- Artifact: `backend/models/creator_pilot_model.joblib` (gitignored). API
-  serves `MODEL (APPROXIMATE DAY-7 PROXY)` when present, otherwise falls back to
-  a labelled `DUMMY` predictor.
+- Artifact: `backend/models/creator_pilot_model.joblib` (tracked under CC BY
+  4.0 attribution; numeric parameters and aggregate metadata only). API serves
+  `MODEL (APPROXIMATE DAY-7 PROXY)` when present, otherwise falls back to a
+  labelled `DUMMY` predictor.
 
 ### Blend formula
 
@@ -350,7 +352,7 @@ python3 scripts/run_evaluation.py
 ```
 
 This runs the sandboxed `scripts/train_model.py` evaluation (writing
-`docs/research/model_eval.json` and the gitignored model artifact) and then
+`docs/research/model_eval.json` and the tracked model artifact) and then
 runs `scripts/llm_baseline.py` on the fixed n = 60 sample, merging the LLM
 status/result into `model_eval.json` and `docs/research/llm_baseline.json`.
 With a runtime Gemini key it records `RUN`; without one it records `NOT RUN`
@@ -539,10 +541,11 @@ backend/.venv/bin/python -m pytest -q backend/tests/test_agents_explanations.py 
   is only a proxy. Blend caveats state the point estimate blends model and
   recent creator average with `w = 0.40` when history exists (model only at
   `n = 0`).
-- Raw dataset, processed subset and model artifact are gitignored and not
-  committed. Committed catalog/research use pseudonymous IDs and aggregate
-  statistics only; tests assert no forbidden raw fields. The 50-label manual
-  topic check stores titles only in git-ignored
+- Raw dataset and processed subset are gitignored and not committed. The
+  trained model artifact is tracked under CC BY 4.0 attribution and contains
+  only numeric parameters and aggregate metadata. Committed catalog/research
+  use pseudonymous IDs and aggregate statistics only; tests assert no forbidden
+  raw fields. The 50-label manual topic check stores titles only in git-ignored
   `backend/data/processed/topic_manual_check_titles_50.json`.
 - No secrets committed; optional Gemini key read only from runtime environment
   and never printed/logged. Sandbox runs with empty environment.
@@ -573,7 +576,7 @@ git status --short
 
 **Status: DONE locally; remote CI run not verified.**
 
-- Backend tests: **132 passed** (`backend/.venv/bin/python -m pytest -q`).
+- Backend tests: **145 passed** (`backend/.venv/bin/python -m pytest -q`).
   Coverage includes parser, optimizer budget/mandatory/excluded/cap and
   prediction sensitivity, conflict/auditor/history/explanations/revisions/
   approval, API health and ₹10L→₹6L flow/approval, dataset/model/campaign
@@ -581,19 +584,28 @@ git status --short
   plan-sum wording.
 - Local checks:
   - Backend Ruff lint and format checks → clean (after final code/test edits).
-  - Backend pytest → `132 passed`.
-  - Frontend `npm run lint` → clean; `npm run build` → built successfully
-    (Vite warns bundle chunk > 500 kB; not an error).
+  - Backend pytest → `145 passed`.
+  - Frontend `npm run lint` → clean; `npm test` → `15 passed`; `npm run build`
+    → built successfully (Vite warns bundle chunk > 500 kB; not an error).
+  - Fresh-clone verification from the README commands: dependencies installed,
+    backend `/health` returned `trained_model: true` and `llm_available: false`
+    with Gemini unset, HTTP create → refine → approve succeeded and survived a
+    backend restart through SQLite, and Vite preview served the app shell for
+    `/creators` and all product routes.
 - CI: `.github/workflows/ci.yml` runs Python 3.14 Ruff lint/format/Pytest and
   Node 22 `npm ci`/lint/build. Remote GitHub Actions run is not verified here.
-- Not produced in this milestone: submission ZIP, PDF presentation (max 5
-  pages), live deployment and two-minute demo video.
+- Drafted deployment-readiness documents: `docs/SYSTEM_DESIGN.md`,
+  `docs/SUBMISSION_REPORT.md` and `docs/VIDEO_SCRIPT.md`. The live hosted URL,
+  PDF export and recorded two-minute video still require the submission account
+  and private-window verification. Each chat message makes at most two Gemini
+  calls; free-tier quota errors activate a cooldown, deterministic fallback and
+  a visible notice.
 
 Proving commands:
 
 ```bash
 cd backend && .venv/bin/python -m ruff check . && .venv/bin/python -m ruff format --check . && .venv/bin/python -m pytest -q
-cd ../frontend && npm run lint && npm run build
+cd ../frontend && npm run lint && npm test && npm run build
 ```
 
 ## Key limitations and assumptions
