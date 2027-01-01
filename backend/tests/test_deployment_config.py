@@ -123,7 +123,7 @@ def test_gemini_free_tier_quota_falls_back_and_skips_second_call(monkeypatch, ca
             raise RuntimeError("429 RESOURCE_EXHAUSTED quota exceeded for secret-key-value")
 
     class QuotaClient:
-        def __init__(self, api_key):
+        def __init__(self, api_key, **kwargs):
             assert api_key == "secret-key-value"
             self.models = QuotaModels()
 
@@ -155,7 +155,7 @@ def test_chat_response_shows_quota_fallback_notice(monkeypatch):
             raise RuntimeError("429 RESOURCE_EXHAUSTED quota exceeded")
 
     class QuotaClient:
-        def __init__(self, api_key):
+        def __init__(self, api_key, **kwargs):
             self.models = QuotaModels()
 
     monkeypatch.setenv("GEMINI_API_KEY", "test-key-not-real")

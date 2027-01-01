@@ -51,6 +51,7 @@ MessageAction = Literal[
     "update_brief",
     "ask_for_budget",
     "hypothetical_budget",
+    "what_if_go_live",
     "approval_mention",
     "not_ready_to_approve",
     "explain_limitation",

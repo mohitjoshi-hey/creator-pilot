@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 import logging
 import os
+import threading
 import time
+from collections.abc import Callable
 from typing import Any
 
 from app.schemas.campaign import CampaignBrief, MessageInterpretation
@@ -13,6 +15,11 @@ from app.schemas.campaign import CampaignBrief, MessageInterpretation
 logger = logging.getLogger(__name__)
 
 DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+DEFAULT_GEMINI_TIMEOUT_MS = 6000
+# The Gemini API rejects manually set request deadlines below 10 seconds. We keep
+# the HTTP deadline at least that high for background cleanup, while the helper
+# below enforces the much shorter user-facing timeout in a daemon thread.
+MIN_HTTP_TIMEOUT_MS = 10_000
 QUOTA_FALLBACK_NOTICE = (
     "Gemini free-tier limit reached. Showing the deterministic fallback for this reply."
 )
@@ -29,6 +36,45 @@ def gemini_model() -> str:
     """Return the configured Gemini model code, falling back to the default."""
     configured = os.environ.get("GEMINI_MODEL", "").strip()
     return configured or DEFAULT_GEMINI_MODEL
+
+
+def gemini_timeout_ms() -> int:
+    """Return the per-call Gemini request timeout in milliseconds."""
+    configured = os.environ.get("GEMINI_TIMEOUT_MS", "").strip()
+    if not configured:
+        return DEFAULT_GEMINI_TIMEOUT_MS
+    try:
+        value = int(float(configured))
+    except ValueError:
+        return DEFAULT_GEMINI_TIMEOUT_MS
+    return max(100, value)
+
+
+def _run_with_timeout[T](fn: Callable[[], T], timeout_ms: int) -> T:
+    """Run a blocking SDK call but stop waiting after timeout_ms.
+
+    The Gemini SDK turns a client timeout under 10s into an API 400 error, so
+    the short timeout is enforced here. A daemon worker may finish its request
+    later; the caller gets control back within the timeout either way.
+    """
+    result: dict[str, Any] = {}
+    done = threading.Event()
+
+    def runner() -> None:
+        try:
+            result["value"] = fn()
+        except BaseException as exc:  # noqa: BLE001 - re-raised on caller thread
+            result["error"] = exc
+        finally:
+            done.set()
+
+    worker = threading.Thread(target=runner, daemon=True)
+    worker.start()
+    if not done.wait(timeout_ms / 1000.0):
+        raise TimeoutError("Gemini request timed out")
+    if "error" in result:
+        raise result["error"]
+    return result["value"]
 
 
 def _quota_cooldown_seconds() -> float:
@@ -103,8 +149,12 @@ def _client() -> Any | None:
         return None
     try:
         from google import genai
+        from google.genai import types
 
-        return genai.Client(api_key=os.environ["GEMINI_API_KEY"])
+        return genai.Client(
+            api_key=os.environ["GEMINI_API_KEY"],
+            http_options=types.HttpOptions(timeout=max(gemini_timeout_ms(), MIN_HTTP_TIMEOUT_MS)),
+        )
     except Exception as exc:
         _handle_failure("client initialisation", exc)
         return None
@@ -178,14 +228,17 @@ def llm_parse_brief(
             f"Current brief: {current}\n"
             f"Manager message: {sentence}"
         )
-        response = client.models.generate_content(
-            model=gemini_model(),
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-                response_schema=CampaignBrief,
-                temperature=0.1,
+        response = _run_with_timeout(
+            lambda: client.models.generate_content(
+                model=gemini_model(),
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    response_schema=CampaignBrief,
+                    temperature=0.1,
+                ),
             ),
+            gemini_timeout_ms(),
         )
         brief = _brief_from_response(response)
         if brief is None:
@@ -257,6 +310,9 @@ def llm_interpret_message(
             "never invent a budget.\n"
             "- hypothetical_budget is for what-if budget questions; put the stated amount in "
             "budget_inr and do not treat it as a saved plan change.\n"
+            "- what_if_go_live is for what-if or hypothetical questions about a go-live or "
+            "launch date (for example 'What if we go live on 5 January?' or 'Should we go "
+            "live next week?'); do not set change fields and do not save a plan change.\n"
             "- add_categories is for requests like 'add more tech creators'; map the request "
             "to catalog_categories in creator_categories_add and catalog tags/priorities in "
             "priorities_add when appropriate.\n"
@@ -285,14 +341,17 @@ def llm_interpret_message(
             f"Current brief: {current}\n"
             f"Manager message: {sentence}"
         )
-        response = client.models.generate_content(
-            model=gemini_model(),
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-                response_schema=MessageInterpretation,
-                temperature=0.1,
+        response = _run_with_timeout(
+            lambda: client.models.generate_content(
+                model=gemini_model(),
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    response_schema=MessageInterpretation,
+                    temperature=0.1,
+                ),
             ),
+            gemini_timeout_ms(),
         )
         interpretation = _interpretation_from_response(response)
         if interpretation is None:
@@ -322,15 +381,20 @@ def llm_compose_answer(question: str, context: dict[str, Any]) -> str | None:
             "You are explaining a creator campaign plan. Answer the manager's question "
             "using ONLY facts and numbers present in the JSON context. Do not invent, "
             "calculate or reformat a number that is not in the context. Do not mention "
-            "real creator names, channel names or video titles. Keep the answer to 2-4 "
-            "short sentences. If the context lacks the answer, say so briefly.\n\n"
+            "real creator names, channel names or video titles. Write in plain language "
+            "for a marketing manager; never mention internal field names or say 'delta'. "
+            "Keep the answer to 2-4 short sentences. If the context lacks the answer, "
+            "say so briefly.\n\n"
             f"Question: {question}\n"
             f"Computed context JSON: {serialized}"
         )
-        response = client.models.generate_content(
-            model=gemini_model(),
-            contents=prompt,
-            config=types.GenerateContentConfig(temperature=0.1, max_output_tokens=400),
+        response = _run_with_timeout(
+            lambda: client.models.generate_content(
+                model=gemini_model(),
+                contents=prompt,
+                config=types.GenerateContentConfig(temperature=0.1, max_output_tokens=400),
+            ),
+            gemini_timeout_ms(),
         )
         text = (getattr(response, "text", "") or "").strip()
         return text or None

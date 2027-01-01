@@ -497,6 +497,104 @@ def build_hypothetical_context(
     return context, fallback
 
 
+def build_go_live_what_if_context(
+    current: PlanRevision,
+    *,
+    hypothetical_date: str,
+    hypothetical_source: str,
+    hypothetical_warnings: list[str],
+    hypothetical_assessments: list[dict[str, Any]],
+    current_assessments: list[dict[str, Any]],
+) -> tuple[dict[str, Any], str]:
+    """Answer a go-live timing what-if without changing or saving the plan."""
+    current_go_live = {
+        "date": current.go_live.date,
+        "source": current.go_live.source,
+        "assumption_note": current.go_live.assumption_note,
+        "timing_assessments": current_assessments,
+        "warnings": current.go_live.warnings,
+    }
+    hypothetical_go_live = {
+        "date": hypothetical_date,
+        "source": hypothetical_source,
+        "timing_assessments": hypothetical_assessments,
+        "warnings": hypothetical_warnings,
+    }
+    context: dict[str, Any] = {
+        "response_task": (
+            "Answer the manager's hypothetical go-live date question using only context "
+            "values. State clearly that the saved plan and its creators are unchanged. "
+            "Compare the current plan go-live date with the hypothetical date and mention "
+            "any horizon, before-as-of or forecast-data warning. Wikipedia attention is an "
+            "attention proxy only, not measured creator performance."
+        ),
+        "revision": _revision_summary(current),
+        "current_go_live": current_go_live,
+        "hypothetical_go_live": hypothetical_go_live,
+        "saved_plan_unchanged": True,
+    }
+
+    def timing_lines(assessments: list[dict[str, Any]], warnings: list[str]) -> list[str]:
+        lines = []
+        for warning in dict.fromkeys(warnings):
+            if warning and warning not in lines:
+                lines.append(str(warning))
+        statuses = []
+        seen_statuses: set[str] = set()
+        for assessment in assessments:
+            label = str(assessment.get("topic_label") or assessment.get("topic_key") or "")
+            raw_status = str(assessment.get("timing_status") or "")
+            status = (
+                raw_status.replace("_into_go_live", " into go-live")
+                .replace("_before_go_live", " before go-live")
+                .replace("_", " ")
+            )
+            entry = f"{label}: {status}" if label and status else ""
+            if entry and entry not in seen_statuses:
+                seen_statuses.add(entry)
+                statuses.append(entry)
+        if statuses:
+            lines.append("Topic timing: " + "; ".join(statuses) + ".")
+        return lines
+
+    parts = [
+        f"Hypothetical only: the saved plan v{current.version} is unchanged and still "
+        f"assumes a go-live date of {current.go_live.date} "
+        f"({current.go_live.source})."
+    ]
+    parts.append(
+        f"If the go-live moved to {hypothetical_date}, the same selected creators remain "
+        f"({len(current.selected_creator_ids)} creators with a "
+        f"₹{current.allocated_inr:,.0f} {current.pricing_label} allocation); no creator or "
+        "budget allocation changes automatically."
+    )
+    current_lines = timing_lines(current_assessments, list(current.go_live.warnings))
+    if current_lines:
+        parts.append(
+            f"Current timing outcome for {current.go_live.date}: " + " ".join(current_lines)
+        )
+    else:
+        parts.append(
+            f"No topic timing warning or assessment is available for the current go-live "
+            f"date {current.go_live.date}."
+        )
+    hypothetical_lines = timing_lines(hypothetical_assessments, hypothetical_warnings)
+    if hypothetical_lines:
+        parts.append(
+            f"Requested timing outcome for {hypothetical_date}: " + " ".join(hypothetical_lines)
+        )
+    else:
+        parts.append(
+            f"No topic timing assessment is available for {hypothetical_date} from the "
+            "14-day Trend Scout forecast."
+        )
+    parts.append(
+        "Trend timing uses Wikipedia pageview attention as a proxy only; it does not "
+        "predict creator views."
+    )
+    return context, " ".join(parts)
+
+
 def build_approval_context(
     revision: PlanRevision, approved: bool, message: str | None = None
 ) -> tuple[dict[str, Any], str]:

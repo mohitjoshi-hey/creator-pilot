@@ -191,10 +191,17 @@ def build_given_up(
             )
         if not dropped_all and not added_all:
             parts.append("Selected creator set unchanged; only constraints/explanations changed.")
-        parts.append(
-            f"Predicted total views changed by {views_delta:+,.0f} "
-            f"(prediction estimate, approximate day-7 proxy)."
-        )
+        if abs(views_delta) < 0.5:
+            parts.append(
+                f"Predicted total views are unchanged at {predicted_total_views:,.0f} "
+                "(prediction estimate, approximate day-7 proxy)."
+            )
+        else:
+            direction = "increased" if views_delta > 0 else "decreased"
+            parts.append(
+                f"Predicted total views {direction} by {abs(views_delta):,.0f} to "
+                f"{predicted_total_views:,.0f} (prediction estimate, approximate day-7 proxy)."
+            )
         summary = " ".join(parts)
 
     return GivenUpOut(
