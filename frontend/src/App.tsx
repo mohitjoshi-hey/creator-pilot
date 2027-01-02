@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react
 import {
   approveCampaign,
   createCampaign,
+  fetchAgentEffects,
   fetchCampaign,
   fetchHealth,
   overrideConflictCap,
@@ -149,6 +150,37 @@ export default function App() {
       cancelled = true
     }
   }, [])
+
+  useEffect(() => {
+    if (!campaign) return
+    if (campaign.current_revision.agent_effects.length > 0) return
+    let cancelled = false
+    const campaignId = campaign.campaign_id
+    fetchAgentEffects(campaignId)
+      .then((result) => {
+        if (cancelled) return
+        setCampaign((current) => {
+          if (
+            !current ||
+            current.campaign_id !== campaignId ||
+            current.current_revision.revision_id !== result.revision_id
+          ) {
+            return current
+          }
+          return {
+            ...current,
+            current_revision: {
+              ...current.current_revision,
+              agent_effects: result.agent_effects,
+            },
+          }
+        })
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [campaign])
 
   async function run<T>(
     action: () => Promise<T>,

@@ -341,6 +341,11 @@ export interface PlanRevision {
   agent_effects: AgentEffectOut[]
 }
 
+export interface AgentEffectsOut {
+  revision_id: string
+  agent_effects: AgentEffectOut[]
+}
+
 export interface CreatorSearchResponse {
   query: string
   total_alternatives: number

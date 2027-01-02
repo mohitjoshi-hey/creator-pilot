@@ -406,6 +406,11 @@ class CampaignOut(BaseModel):
     follow_up_question: str | None = None
 
 
+class AgentEffectsOut(BaseModel):
+    revision_id: str
+    agent_effects: list[AgentEffectOut] = []
+
+
 class CampaignCreateRequest(BaseModel):
     sentence: str = Field(min_length=3, max_length=2000)
 

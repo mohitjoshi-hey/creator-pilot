@@ -227,13 +227,20 @@ def test_conflict_override_requires_confirmation_and_preserves_evidence():
     assert "Original guidance" in item.conflict.message
     assert original_message is not None
     assert len(overridden.revisions) == 2
-    assert any(effect.agent == "trend_scout" for effect in new_revision.agent_effects)
+    assert new_revision.agent_effects == []
+    effects_response = service.get_agent_effects(overridden.campaign_id)
+    assert effects_response.revision_id == new_revision.revision_id
+    assert any(effect.agent == "trend_scout" for effect in effects_response.agent_effects)
 
 
 def test_agent_effects_show_counterfactual_plan_differences():
     service = CampaignService(predictor=DummyPredictor())
-    revision = service.create_campaign(DEFAULT_SENTENCE).current_revision
-    effects = {effect.agent: effect for effect in revision.agent_effects}
+    campaign = service.create_campaign(DEFAULT_SENTENCE)
+    revision = campaign.current_revision
+    assert revision.agent_effects == []
+    effects_response = service.get_agent_effects(campaign.campaign_id)
+    assert effects_response.revision_id == revision.revision_id
+    effects = {effect.agent: effect for effect in effects_response.agent_effects}
     assert set(effects) == {"trend_scout", "influencer_intel", "campaign_auditor"}
     for effect in effects.values():
         assert effect.label

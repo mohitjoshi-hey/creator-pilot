@@ -5,6 +5,7 @@ Suspicious signals are human-review flags only, never fraud accusations.
 
 from __future__ import annotations
 
+from functools import cache
 from typing import Any
 
 from app.core.formatting import format_views
@@ -22,6 +23,14 @@ def classify_content(creator: dict[str, Any]) -> str:
     return f"{base} · topic: {topic} (confidence {confidence:.2f})"
 
 
+@cache
+def _creator_metadata_topics(category_name: str, tags: tuple[str, ...]) -> frozenset[str]:
+    metadata_parts = [category_name, *tags]
+    return frozenset(
+        topics_from_catalog_tags(metadata_parts) | topics_from_text(" ".join(metadata_parts))
+    )
+
+
 def metadata_support_topics(
     creator: dict[str, Any], campaign_topics: list[str] | None
 ) -> list[str]:
@@ -29,12 +38,9 @@ def metadata_support_topics(
     topics = [str(item) for item in (campaign_topics or []) if str(item).strip()]
     if not topics:
         return []
-    metadata_parts = [
+    metadata_topics = _creator_metadata_topics(
         str(creator.get("category_name", "Unknown")),
-        *[str(tag) for tag in creator.get("tags", [])],
-    ]
-    metadata_topics = topics_from_catalog_tags(metadata_parts) | topics_from_text(
-        " ".join(metadata_parts)
+        tuple(str(tag) for tag in creator.get("tags", [])),
     )
     return [item for item in topics if item in metadata_topics]
 
