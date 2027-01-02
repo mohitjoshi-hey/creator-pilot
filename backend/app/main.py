@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import threading
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -19,6 +22,7 @@ from app.core.config import (  # noqa: E402
     frontend_origins,
 )
 from app.schemas.campaign import (  # noqa: E402
+    AgentEffectsOut,
     CampaignApproveResponse,
     CampaignCreateRequest,
     CampaignOut,
@@ -29,10 +33,22 @@ from app.schemas.campaign import (  # noqa: E402
 from app.services import llm  # noqa: E402
 from app.services.campaign_service import CampaignService  # noqa: E402
 
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    threading.Thread(
+        target=service.warm_predictions,
+        name="creator-pilot-prediction-warmup",
+        daemon=True,
+    ).start()
+    yield
+
+
 app = FastAPI(
     title="Creator Pilot API",
     description="AI-native creator campaign planning and optimisation system",
     version="0.2.0",
+    lifespan=lifespan,
 )
 
 app.add_middleware(
@@ -85,6 +101,17 @@ def create_campaign(request: CampaignCreateRequest) -> CampaignOut:
 def get_campaign(campaign_id: str) -> CampaignOut:
     try:
         return _api_campaign(service.get_campaign(campaign_id))
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Campaign not found") from exc
+
+
+@app.get(
+    "/api/campaigns/{campaign_id}/agent-effects",
+    response_model=AgentEffectsOut,
+)
+def get_campaign_agent_effects(campaign_id: str) -> AgentEffectsOut:
+    try:
+        return service.get_agent_effects(campaign_id)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="Campaign not found") from exc
 

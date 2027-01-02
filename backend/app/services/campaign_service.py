@@ -11,6 +11,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from threading import RLock
 from time import perf_counter
+from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
@@ -36,6 +37,7 @@ from app.core.config import (
 from app.core.formatting import examples_phrase, format_inr, format_views
 from app.schemas.campaign import (
     AgentEffectOut,
+    AgentEffectsOut,
     AgentReports,
     AssistantResponse,
     CampaignApproveResponse,
@@ -56,7 +58,12 @@ from app.schemas.campaign import (
 from app.services import assistant, explanations, intent_parser, llm
 from app.services.catalog import list_creators
 from app.services.optimizer import OptimizerCandidate, solve_campaign
-from app.services.predictor import Predictor, get_predictor
+from app.services.predictor import (
+    DummyPredictor,
+    Predictor,
+    TrainedPredictor,
+    get_predictor,
+)
 from app.services.pricing import simulated_price_inr
 from app.services.topics import catalog_topic_counts
 
@@ -358,6 +365,8 @@ def _score_candidates(
     items_partial: list[dict[str, Any]] = []
     candidates: list[OptimizerCandidate] = []
     campaign_topic_set = set(campaign_topics)
+    trend_cache: dict[tuple[str, str, tuple[str, ...]], Any] = {}
+    go_live_warning_cache: dict[tuple[Any, ...], str | None] = {}
     for creator, prediction in zip(creators, predictions, strict=True):
         creator_id = creator["id"]
         history = influencer_intel.compare_with_history(creator, prediction)
@@ -365,11 +374,28 @@ def _score_candidates(
         metadata_topics = campaign_auditor.metadata_support_topics(creator, campaign_topics)
         supported_by_metadata = not campaign_topics or bool(metadata_topics)
         rising_creator = influencer_intel.assess_rising_creator(creator)
-        base_trend = match_creator_to_trend(creator)
-        trend_multiplier = trend_priority_multiplier(base_trend)
-        go_live_warning = build_go_live_warning(
-            base_trend, go_live_date=go_live_date, horizon_end=horizon_end
+        trend_key = (
+            str(creator.get("primary_topic", "other")),
+            str(creator.get("category_name", "")),
+            tuple(str(tag) for tag in creator.get("tags", [])),
         )
+        base_trend = trend_cache.get(trend_key)
+        if base_trend is None:
+            base_trend = match_creator_to_trend(creator)
+            trend_cache[trend_key] = base_trend
+        trend_multiplier = trend_priority_multiplier(base_trend)
+        go_live_key = (
+            base_trend.topic_key,
+            base_trend.topic_label,
+            base_trend.direction,
+            base_trend.data_sufficient,
+            base_trend.growth_pct_14d,
+        )
+        if go_live_key not in go_live_warning_cache:
+            go_live_warning_cache[go_live_key] = build_go_live_warning(
+                base_trend, go_live_date=go_live_date, horizon_end=horizon_end
+            )
+        go_live_warning = go_live_warning_cache[go_live_key]
         trend = base_trend.model_copy(
             update={
                 "priority_weight_multiplier": trend_multiplier,
@@ -819,6 +845,10 @@ class CampaignService:
     ) -> None:
         self.predictor = predictor or get_predictor()
         self._campaigns: dict[str, dict[str, Any]] = {}
+        self._prediction_lock = RLock()
+        self._prediction_cache: tuple[Any, list[Any]] | None = None
+        self._agent_effects_lock = RLock()
+        self._agent_effects_cache: dict[str, list[AgentEffectOut]] = {}
         self._db_path = str(db_path) if db_path is not None else campaign_db_path()
         self._db_lock = RLock()
         if self._db_path != ":memory:":
@@ -854,22 +884,34 @@ class CampaignService:
     def _record_payload(self, record: dict[str, Any]) -> bytes:
         revisions = record["revisions"]
         assistant_response = record.get("assistant_response")
-        payload = {
-            "campaign_id": record["campaign_id"],
-            "parsed": record["parsed"].model_dump(mode="json"),
-            "older_revisions": [
-                self._summary_from_revision(revision).model_dump(mode="json")
-                for revision in revisions[:-1]
-            ],
-            "current_revision": revisions[-1].model_dump(mode="json"),
-            "approval_message": record.get("approval_message"),
-            "assistant_response": (
-                assistant_response.model_dump(mode="json") if assistant_response else None
-            ),
-            "follow_up_question": record.get("follow_up_question"),
-            "last_creator_id": record.get("last_creator_id"),
-        }
-        return json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+        def compact(value: Any) -> str:
+            return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+        older_revisions = ",".join(
+            self._summary_from_revision(revision).model_dump_json() for revision in revisions[:-1]
+        )
+        assistant_json = assistant_response.model_dump_json() if assistant_response else "null"
+        parts = [
+            '{"campaign_id":',
+            compact(record["campaign_id"]),
+            ',"parsed":',
+            record["parsed"].model_dump_json(),
+            ',"older_revisions":[',
+            older_revisions,
+            '],"current_revision":',
+            revisions[-1].model_dump_json(),
+            ',"approval_message":',
+            compact(record.get("approval_message")),
+            ',"assistant_response":',
+            assistant_json,
+            ',"follow_up_question":',
+            compact(record.get("follow_up_question")),
+            ',"last_creator_id":',
+            compact(record.get("last_creator_id")),
+            "}",
+        ]
+        return "".join(parts).encode("utf-8")
 
     def _save_record(self, record: dict[str, Any]) -> None:
         campaign_id = record["campaign_id"]
@@ -1027,6 +1069,131 @@ class CampaignService:
             },
         )
 
+    def _predictions_for(self, creators: list[dict[str, Any]]) -> list[Any]:
+        compatible = type(self.predictor) in (TrainedPredictor, DummyPredictor)
+        if not compatible:
+            return influencer_intel.predict_creators(self.predictor, creators)
+        fields = (
+            "id",
+            "subscribers",
+            "category_id",
+            "median_duration_seconds",
+            "median_title_chars",
+            "median_title_words",
+            "history_count",
+            "history_recent_avg_views_proxy",
+            "history_avg_views_proxy",
+        )
+        key = (
+            id(self.predictor),
+            self.predictor.mode,
+            self.predictor.prediction_label,
+            getattr(self.predictor, "blend_weight", None),
+            tuple(tuple(creator.get(field) for field in fields) for creator in creators),
+        )
+        cached = self._prediction_cache
+        if cached is not None and cached[0] == key:
+            return list(cached[1])
+        with self._prediction_lock:
+            cached = self._prediction_cache
+            if cached is not None and cached[0] == key:
+                return list(cached[1])
+            predictions = influencer_intel.predict_creators(self.predictor, creators)
+            self._prediction_cache = (key, predictions)
+            return list(predictions)
+
+    def warm_predictions(self) -> None:
+        """Populate the reusable prediction cache without failing app startup."""
+        try:
+            self._predictions_for(list_creators())
+        except Exception as exc:
+            logger.warning("Prediction warm-up skipped (%s)", type(exc).__name__)
+
+    def _agent_effect_inputs(self, revision: PlanRevision) -> tuple[list[dict[str, Any]], Any, Any]:
+        constraints = revision.constraints
+        campaign_topics = [
+            str(topic) for topic in constraints.campaign_topics if str(topic).strip()
+        ]
+        campaign_topic_set = set(campaign_topics)
+        preferred_categories = {
+            str(category).lower() for category in constraints.preferred_categories
+        }
+        included = set(constraints.included_creators)
+        catalog_order = {creator["id"]: index for index, creator in enumerate(list_creators())}
+        ordered_items = sorted(
+            enumerate(revision.items),
+            key=lambda pair: (
+                catalog_order.get(pair[1].creator_id, len(catalog_order) + pair[0]),
+                pair[0],
+            ),
+        )
+        entries: list[dict[str, Any]] = []
+        allocations: dict[str, float] = {}
+        for _, item in ordered_items:
+            creator_category = str(item.category_name).lower()
+            creator_tags = {str(tag).lower() for tag in item.tags}
+            preferred_boost = (
+                1.5
+                if creator_category in preferred_categories
+                or preferred_categories.intersection(creator_tags)
+                else 1.0
+            )
+            brand_boost = 1.0 + 0.35 * item.auditor.brand_relevance
+            trend_multiplier = item.trend.priority_weight_multiplier
+            priority_weight = brand_boost * preferred_boost * trend_multiplier
+            mandatory = item.creator_id in included
+            entries.append(
+                {
+                    "creator_id": item.creator_id,
+                    "price": float(item.simulated_price_inr),
+                    "predicted_views": item.predicted_views,
+                    "subscribers": item.subscribers,
+                    "brand_boost": brand_boost,
+                    "preferred_boost": preferred_boost,
+                    "trend_multiplier": trend_multiplier,
+                    "priority_weight": priority_weight,
+                    "mandatory": mandatory,
+                    "excluded": item.selection_status == "excluded",
+                    "relevant": (not campaign_topics or item.primary_topic in campaign_topic_set),
+                    "supported_by_metadata": item.supported_by_metadata,
+                    "effective_spend_cap": item.conflict.effective_spend_cap_inr,
+                }
+            )
+            if item.selected:
+                allocations[item.creator_id] = float(item.allocation_inr)
+        main_result = SimpleNamespace(
+            selected_ids=list(revision.selected_creator_ids),
+            allocations_inr=allocations,
+        )
+        parsed = SimpleNamespace(
+            budget_inr=constraints.budget_inr,
+            max_budget_share_per_creator=constraints.max_budget_share_per_creator,
+            minimum_creators=constraints.minimum_creators,
+        )
+        return entries, main_result, parsed
+
+    def _ensure_agent_effects(self, revision: PlanRevision) -> list[AgentEffectOut]:
+        if revision.agent_effects:
+            return revision.agent_effects
+        with self._agent_effects_lock:
+            if revision.agent_effects:
+                return revision.agent_effects
+            cached = self._agent_effects_cache.get(revision.revision_id)
+            if cached is None:
+                entries, main_result, parsed = self._agent_effect_inputs(revision)
+                cached = _build_agent_effects(entries, main_result, parsed)
+                self._agent_effects_cache[revision.revision_id] = cached
+            revision.agent_effects = cached
+            return cached
+
+    def get_agent_effects(self, campaign_id: str) -> AgentEffectsOut:
+        record = self._get_record(campaign_id)
+        if not record:
+            raise KeyError(campaign_id)
+        current = record["revisions"][-1]
+        effects = self._ensure_agent_effects(current)
+        return AgentEffectsOut(revision_id=current.revision_id, agent_effects=effects)
+
     def _build_revision(
         self,
         parsed: ParsedIntent,
@@ -1036,7 +1203,7 @@ class CampaignService:
         plan_started = perf_counter()
         creators = list_creators()
         predict_started = perf_counter()
-        predictions = influencer_intel.predict_creators(self.predictor, creators)
+        predictions = self._predictions_for(creators)
         predict_ms = (perf_counter() - predict_started) * 1000.0
         campaign_topics = [str(topic) for topic in parsed.campaign_topics if str(topic).strip()]
         topic_pool_counts = catalog_topic_counts(creators)
@@ -1117,7 +1284,6 @@ class CampaignService:
         )
         if go_live_issue:
             go_live_warnings = [go_live_issue, *go_live_warnings]
-        agent_effects = _build_agent_effects(items_partial, result, parsed)
 
         coverage = _coverage_summary(
             creators,
@@ -1205,7 +1371,6 @@ class CampaignService:
                 warnings=go_live_warnings,
                 timing_assessments=timing_assessments,
             ),
-            agent_effects=agent_effects,
         )
         logger.info(
             "campaign_timing action=plan predict_ms=%.2f score_ms=%.2f solve_ms=%.2f "
@@ -1248,7 +1413,7 @@ class CampaignService:
 
     def compact_campaign_for_api(self, campaign: CampaignOut) -> CampaignOut:
         """Trim large creator lists while keeping full revisions in service memory."""
-        revision = campaign.current_revision.model_copy(deep=True)
+        revision = campaign.current_revision
         selected_ids = {item.creator_id for item in revision.items if item.selected}
         flagged_ids = {
             item.creator_id
@@ -1259,12 +1424,18 @@ class CampaignService:
         top_alternatives = revision.explanations.why_not[:MAX_API_ALTERNATIVES]
         alternative_ids = {entry.creator_id for entry in top_alternatives}
         included_ids = selected_ids | flagged_ids | alternative_ids
-        revision.items = [item for item in revision.items if item.creator_id in included_ids]
-        revision.explanations.why_not = top_alternatives
+        compact_revision = revision.model_copy(
+            update={
+                "items": [item for item in revision.items if item.creator_id in included_ids],
+                "explanations": revision.explanations.model_copy(
+                    update={"why_not": top_alternatives}
+                ),
+            }
+        )
         compact_auditor = campaign.agents.campaign_auditor
         compact_campaign = campaign.model_copy(
             update={
-                "current_revision": revision,
+                "current_revision": compact_revision,
                 "agents": campaign.agents.model_copy(
                     update={
                         "campaign_auditor": {
@@ -2078,6 +2249,7 @@ class CampaignService:
 
     def reset(self) -> None:
         self._campaigns.clear()
+        self._agent_effects_cache.clear()
         with self._db_lock:
             self._db.execute("DELETE FROM campaigns")
             self._db.commit()

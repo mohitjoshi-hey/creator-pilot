@@ -1,5 +1,10 @@
 import axios from 'axios'
-import type { CampaignOut, CreatorSearchResponse, HealthOut } from './types'
+import type {
+  AgentEffectsOut,
+  CampaignOut,
+  CreatorSearchResponse,
+  HealthOut,
+} from './types'
 import { beginRequest, endRequest, REQUEST_TIMEOUT_MS } from './lib/requestStatus'
 
 const baseURL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000'
@@ -32,6 +37,13 @@ export async function createCampaign(sentence: string): Promise<CampaignOut> {
 
 export async function fetchCampaign(campaignId: string): Promise<CampaignOut> {
   const response = await client.get<CampaignOut>(`/api/campaigns/${campaignId}`)
+  return response.data
+}
+
+export async function fetchAgentEffects(campaignId: string): Promise<AgentEffectsOut> {
+  const response = await client.get<AgentEffectsOut>(
+    `/api/campaigns/${campaignId}/agent-effects`,
+  )
   return response.data
 }
 
