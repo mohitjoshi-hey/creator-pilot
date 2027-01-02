@@ -1,7 +1,7 @@
 # Creator Pilot — Measured Report
 
-As-of date: **2024-12-10**. Last updated: **2027-01-01** for the Prompt 6
-hardening pass and topic-label limits; core evidence remains the Prompt 5
+As-of date: **2024-12-10**. Last updated: **2027-01-01** for the
+hardening pass and topic-label limits; core evidence remains the
 history-aware blend evaluation. Every number below is a measured output from the
 repository scripts and tests in `docs/research/`; nothing is fabricated.
 `PARTIAL` and pending items are marked explicitly.
@@ -15,7 +15,7 @@ repository scripts and tests in `docs/research/`; nothing is fabricated.
 | 3 | Target definition, chronological splits and leakage prevention | DONE |
 | 4 | Trained ML predictor (Influencer Intel), now with history-aware blend | DONE |
 | 5 | Uncertainty intervals, calibration and insufficient-history handling | DONE |
-| 6 | Prompt 5 evaluation: temporal test, history/LLM/campaign baselines, coverage, robustness, failure analysis | DONE (measured; negative results reported) |
+| 6 | Evaluation: temporal test, history/LLM/campaign baselines, coverage, robustness, failure analysis | DONE (measured; negative results reported) |
 | 7 | PuLP campaign optimisation with constraints and simulated pricing | DONE |
 | 8 | Prediction-sensitivity test proving prediction changes can change the plan | DONE |
 | 9 | Three agents: Trend Scout, Influencer Intel, Campaign Auditor | DONE |
@@ -24,7 +24,7 @@ repository scripts and tests in `docs/research/`; nothing is fabricated.
 | 12 | Conflict handling: rising topic + suspicious creator → ₹0 hold, "Verify before paying", override after confirmed review | DONE |
 | 13 | As-of date, DUMMY/SIMULATED labels, privacy/security hygiene | DONE |
 | 14 | Tests, CI, documentation and repo hygiene | DONE locally; remote CI run not verified |
-| 15 | Prompt 5 manual 50-label topic check | PENDING manager hand-review; titles are in the git-ignored file listed in `docs/research/topic_manual_check_50.json` |
+| 15 | Manual 50-label topic check | PENDING manager hand-review; titles are in the git-ignored file listed in `docs/research/topic_manual_check_50.json` |
 
 ---
 
@@ -115,7 +115,7 @@ Proving command:
 python3 scripts/run_evaluation.py
 ```
 
-## 4. Trained ML predictor and Prompt 5 history-aware blend
+## 4. Trained ML predictor and history-aware blend
 
 **Status: DONE (with documented limitations)**
 
@@ -219,7 +219,7 @@ Honest reading:
 - The all-row MAE remains high; this is an approximate day-7 proxy task with
   wide view-count dispersion, not precise view forecasting.
 
-## 6. Prompt 5 required checks
+## 6. Required evaluation checks
 
 ### 6a. Later-post temporal test
 
@@ -622,8 +622,8 @@ git status --short
   and prediction sensitivity, 70% category/tag supported-spend rule and
   fallback/marking, conflict/auditor/history/explanations/revisions/approval,
   API health and ₹10L→₹6L flow/approval, dataset/model/campaign evidence,
-  Prompt 5 blend/calibration/robustness/failure/privacy checks, plan-sum
-  wording and Prompt 6 hardening checks.
+  Blend/calibration/robustness/failure/privacy checks, plan-sum wording and
+  hardening checks.
 - Local checks:
   - Backend Ruff lint and format checks → clean (after final code/test edits).
   - Backend pytest → `164 passed`.
@@ -635,7 +635,7 @@ git status --short
     with Gemini unset, HTTP create → refine → approve succeeded and survived a
     backend restart through SQLite, and Vite preview served the app shell for
     `/creators` and all product routes.
-  - Headless Chrome click checks (Prompt 6, local backend + production preview):
+  - Headless Chrome click checks (hardening pass, local backend + production preview):
     opening `/` with no campaign showed the planner brief; generating the AI
     brief created v1; creator search for `skincare` returned 8 matches; the
     conflict override button on CP-966 created revision v2 with
@@ -691,7 +691,7 @@ cd ../frontend && npm run lint && npm test && npm run build
 
 **Weight sensitivity:** an earlier calibration-only run with a different creator split chose w=0.85 (212 history rows); the final split chose w=0.40. No test data was used in either, but the weight depends strongly on the split.
 
-### Limits — topic labelling and fresh-50 review (Prompt 6 item 16)
+### Limits — topic labelling and fresh-50 review (item 16)
 
 - The 2,622-creator catalog topic distribution is heavily imbalanced and
   `other` dominates: `other` 1,177, `gaming` 476, `tech` 207, `fitness` 173,
@@ -711,7 +711,7 @@ cd ../frontend && npm run lint && npm test && npm run build
   documented limitation; no claim of improved topic accuracy or human
   ground-truth accuracy is made.
 
-### Limits — response time and size (Prompt 6 item 22)
+### Limits — response time and size (item 22)
 
 - The under-3 s plan target is **not** guaranteed with live Gemini: measured
   7.87 s create and 6.00 s refine wall time. A stalled Gemini call waits up to

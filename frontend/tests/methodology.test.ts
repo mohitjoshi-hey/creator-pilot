@@ -2,7 +2,9 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 
-const page = readFileSync(new URL('../src/pages/MethodologyPage.tsx', import.meta.url), 'utf8')
+const page =
+  readFileSync(new URL('../src/pages/MethodologyPage.tsx', import.meta.url), 'utf8') +
+  readFileSync(new URL('../src/components/MethodologySections.tsx', import.meta.url), 'utf8')
 
 test('methodology page includes the negative single-campaign result and 500-pool win rates', () => {
   for (const expected of [

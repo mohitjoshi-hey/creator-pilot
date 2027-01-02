@@ -62,7 +62,7 @@ def test_campaign_baseline_compares_our_picks_with_most_followed():
     assert baseline["candidate_creators_with_test_target"] == 2622
 
 
-def test_prompt5_blend_and_disjoint_calibration_groups_are_documented():
+def test_blend_and_disjoint_calibration_groups_are_documented():
     payload = json.loads((REPO / "docs/research/model_eval.json").read_text())
     blend = payload["blend_method"]
     assert "w(n)" in blend["formula"]
@@ -84,7 +84,7 @@ def test_prompt5_blend_and_disjoint_calibration_groups_are_documented():
     assert len(blend["caveats"]) >= 3
 
 
-def test_prompt5_coverage_and_failure_breakdown_are_complete():
+def test_coverage_and_failure_breakdown_are_complete():
     payload = json.loads((REPO / "docs/research/model_eval.json").read_text())
     all_n = payload["test_metrics"]["n"]
     assert all_n == payload["split_definitions"]["test"]["rows"] == 5954
@@ -109,7 +109,7 @@ def test_prompt5_coverage_and_failure_breakdown_are_complete():
             assert entry["mae_log1p"] > 0
 
 
-def test_prompt5_robustness_and_llm_sample_contracts():
+def test_robustness_and_llm_sample_contracts():
     payload = json.loads((REPO / "docs/research/model_eval.json").read_text())
     robustness = payload["robustness_random_pools"]
     assert robustness["n_pools"] == 500
@@ -135,7 +135,7 @@ def test_prompt5_robustness_and_llm_sample_contracts():
         assert sample[key]["n"] == sample["n"]
 
 
-def test_prompt5_topic_manual_check_is_pseudonymous_and_incomplete():
+def test_topic_manual_check_is_pseudonymous_and_incomplete():
     payload = json.loads((REPO / "docs/research/topic_manual_check_50.json").read_text())
     entries = payload["entries"]
     assert payload["sample_size"] == len(entries) == 50

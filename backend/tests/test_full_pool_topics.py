@@ -2,8 +2,8 @@ import time
 
 from fastapi.testclient import TestClient
 
+from app.agents.campaign_auditor import audit_creator
 from app.main import app
-from app.services.campaign_auditor import audit_creator
 from app.services.campaign_service import CampaignService
 from app.services.catalog import list_creators
 from app.services.intent_parser import extract_creator_directives

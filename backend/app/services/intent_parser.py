@@ -982,11 +982,6 @@ def avoid_match_reason(creator: dict, avoid_terms: list[str]) -> str | None:
     return None
 
 
-def creator_matches_avoid(creator: dict, avoid_terms: list[str]) -> bool:
-    """Return whether a creator's topic, category or tags match any avoid term."""
-    return avoid_match_reason(creator, avoid_terms) is not None
-
-
 def extract_creator_directives(
     sentence: str,
 ) -> tuple[list[str], list[str], list[str]]:
@@ -1641,152 +1636,12 @@ def parse_initial_sentence(sentence: str) -> ParsedIntent:
     )
 
 
-def _merge_llm_refinement(
-    raw: CampaignBrief,
-    existing_brief: CampaignBrief,
-    budget_cue: bool,
-    deterministic_budget: float | None,
-    notes: list[str],
-) -> tuple[CampaignBrief, bool]:
-    normalized, mapping_notes = _ensure_catalog_values(raw)
-    notes.extend(mapping_notes)
-    brief = existing_brief.model_copy(deep=True)
-    used = False
-    if normalized.product.strip() and normalized.product.strip() != brief.product:
-        brief.product = normalized.product.strip()
-        used = True
-    if normalized.audience.strip() and normalized.audience.strip() != brief.audience:
-        brief.audience = normalized.audience.strip()
-        used = True
-    if normalized.goal_metric.strip() and normalized.goal_metric.strip() != brief.goal_metric:
-        brief.goal_metric = normalized.goal_metric.strip()
-        used = True
-    if (
-        budget_cue
-        and deterministic_budget is None
-        and normalized.budget_inr is not None
-        and normalized.budget_inr > 0
-    ):
-        brief.budget_inr = float(normalized.budget_inr)
-        used = True
-    raw_topics = [topic for topic in raw.topics if str(topic).strip()]
-    if normalized.topics and normalized.topics != brief.topics:
-        brief.topics = normalized.topics
-        used = True
-    elif raw_topics and not normalized.topics:
-        notes.append("AI topic(s) could not be mapped to catalog tags; kept current topics.")
-    raw_categories = [category for category in raw.creator_categories if str(category).strip()]
-    if normalized.creator_categories and normalized.creator_categories != brief.creator_categories:
-        brief.creator_categories = normalized.creator_categories
-        used = True
-    elif raw_categories and not normalized.creator_categories:
-        notes.append("AI category value(s) could not be mapped; kept current categories.")
-    avoid_terms, unmapped_avoid = normalize_avoid_terms(raw.things_to_avoid)
-    for item in unmapped_avoid:
-        notes.append(f"Ignored unmapped avoid value: {item}" if len(str(item)) <= 40 else "")
-    notes[:] = [note for note in notes if note]
-    combined_avoid = _unique([*brief.things_to_avoid, *avoid_terms])
-    if combined_avoid != brief.things_to_avoid:
-        brief.things_to_avoid = combined_avoid
-        used = True
-    assumptions = _dedupe_limited([*brief.assumptions, *normalized.assumptions])
-    if assumptions != brief.assumptions:
-        brief.assumptions = assumptions
-        used = True
-    known_ids = {str(creator["id"]).upper() for creator in list_creators()}
-    for creator_id in raw.exclude_creators:
-        cid = str(creator_id).strip().upper()
-        if cid not in known_ids:
-            notes.append("Ignored an unrecognized creator ID from the AI brief.")
-            continue
-        if cid not in brief.exclude_creators:
-            brief.exclude_creators.append(cid)
-            used = True
-        if cid in brief.include_creators:
-            brief.include_creators.remove(cid)
-    for creator_id in raw.include_creators:
-        cid = str(creator_id).strip().upper()
-        if cid not in known_ids:
-            notes.append("Ignored an unrecognized creator ID from the AI brief.")
-            continue
-        if cid not in brief.include_creators:
-            brief.include_creators.append(cid)
-            used = True
-        if cid in brief.exclude_creators:
-            brief.exclude_creators.remove(cid)
-    return brief, used
-
-
-def apply_refinement(
+def _apply_budget_and_brief_updates(
+    updated: ParsedIntent,
     existing: ParsedIntent,
-    sentence: str,
-    interpretation: MessageInterpretation | None = None,
-    interpretation_source: Literal["ai", "fallback"] | None = None,
-) -> tuple[ParsedIntent, list[str]]:
-    """Apply an interpreted plain-language change to existing constraints."""
-    cleaned = " ".join(sentence.strip().split())
-    if interpretation is None:
-        interpretation, interpretation_source = interpret_message(cleaned, existing.brief)
-    if interpretation.action in (
-        "exclude_categories",
-        "allow_categories",
-        "change_budget",
-        "change_priorities",
-        "ask_question",
-        "ask_for_budget",
-        "hypothetical_budget",
-        "what_if_go_live",
-        "no_change",
-        "explain_limitation",
-        "approval_mention",
-        "not_ready_to_approve",
-    ):
-        interpretation = interpretation.model_copy(
-            update={
-                "product": "",
-                "audience": "",
-                "topics": None,
-                "topics_add": [],
-                "creator_categories": None,
-                "creator_categories_add": [],
-            }
-        )
-    if interpretation.action == "allow_categories":
-        interpretation = interpretation.model_copy(
-            update={
-                "budget_inr": None,
-                "budget_delta_inr": None,
-                "avoid_add": [],
-                "priorities_add": [],
-                "priorities_remove": [],
-                "include_creator_ids": [],
-                "exclude_creator_ids": [],
-                "max_budget_share_per_creator": None,
-                "minimum_creators": None,
-                "goal_metric": "",
-                "topics": None,
-                "creator_categories": None,
-                "notes": [],
-            }
-        )
-    source: Literal["ai", "fallback"] = interpretation_source or "fallback"
-    updated = existing.model_copy(deep=True)
-    updated.original_sentence = cleaned
-    changes: list[str] = []
-    warnings: list[str] = list(updated.warnings)
-    brief_before, _ = _ensure_catalog_values(existing.brief.model_copy(deep=True))
-    brief_before_preferred = list(existing.preferred_categories)
-    notes: list[str] = list(interpretation.notes)
-    stated_go_live, stated_go_live_issue = extract_go_live_date_details(cleaned)
-    if stated_go_live is not None:
-        updated.brief.go_live_date_issue = None
-        if updated.brief.go_live_date != stated_go_live:
-            updated.brief.go_live_date = stated_go_live
-            changes.append(f"Go-live date set to {stated_go_live.isoformat()}.")
-    elif stated_go_live_issue:
-        updated.brief.go_live_date_issue = stated_go_live_issue
-        changes.append(stated_go_live_issue)
-
+    interpretation: MessageInterpretation,
+    changes: list[str],
+) -> None:
     if interpretation.budget_delta_inr is not None:
         delta = float(interpretation.budget_delta_inr)
         new_budget = float(existing.budget_inr) + delta
@@ -1827,6 +1682,13 @@ def apply_refinement(
     if interpretation.goal_metric.strip():
         updated.brief.goal_metric = interpretation.goal_metric.strip()
 
+
+def _apply_constraint_updates(
+    updated: ParsedIntent,
+    interpretation: MessageInterpretation,
+    changes: list[str],
+    notes: list[str],
+) -> list[str]:
     explicit_topic_labels: list[str] = []
     if interpretation.topics is not None:
         for raw in interpretation.topics:
@@ -1943,7 +1805,18 @@ def apply_refinement(
         if priority in updated.priorities:
             updated.priorities.remove(priority)
             changes.append(f"Priorities updated: removed {priority}.")
+    return explicit_topic_labels
 
+
+def _sync_refinement_brief(
+    updated: ParsedIntent,
+    interpretation: MessageInterpretation,
+    cleaned: str,
+    brief_before: CampaignBrief,
+    explicit_topic_labels: list[str],
+    changes: list[str],
+    notes: list[str],
+) -> None:
     for note in notes:
         if note and note not in updated.brief.assumptions:
             updated.brief.assumptions = _dedupe_limited([*updated.brief.assumptions, note])
@@ -2001,6 +1874,14 @@ def apply_refinement(
             topic for topic in FIXED_TOPICS if topic in combined and topic != "other"
         ]
 
+
+def _append_refinement_summary_changes(
+    updated: ParsedIntent,
+    existing: ParsedIntent,
+    brief_before: CampaignBrief,
+    brief_before_preferred: list[str],
+    changes: list[str],
+) -> None:
     if updated.brief.product != brief_before.product:
         changes.append(f"Product updated to {updated.brief.product or 'not stated'}.")
     if updated.brief.audience != brief_before.audience:
@@ -2022,6 +1903,85 @@ def apply_refinement(
             + "."
         )
 
+
+def apply_refinement(
+    existing: ParsedIntent,
+    sentence: str,
+    interpretation: MessageInterpretation | None = None,
+    interpretation_source: Literal["ai", "fallback"] | None = None,
+) -> tuple[ParsedIntent, list[str]]:
+    """Apply an interpreted plain-language change to existing constraints."""
+    cleaned = " ".join(sentence.strip().split())
+    if interpretation is None:
+        interpretation, interpretation_source = interpret_message(cleaned, existing.brief)
+    if interpretation.action in (
+        "exclude_categories",
+        "allow_categories",
+        "change_budget",
+        "change_priorities",
+        "ask_question",
+        "ask_for_budget",
+        "hypothetical_budget",
+        "what_if_go_live",
+        "no_change",
+        "explain_limitation",
+        "approval_mention",
+        "not_ready_to_approve",
+    ):
+        interpretation = interpretation.model_copy(
+            update={
+                "product": "",
+                "audience": "",
+                "topics": None,
+                "topics_add": [],
+                "creator_categories": None,
+                "creator_categories_add": [],
+            }
+        )
+    if interpretation.action == "allow_categories":
+        interpretation = interpretation.model_copy(
+            update={
+                "budget_inr": None,
+                "budget_delta_inr": None,
+                "avoid_add": [],
+                "priorities_add": [],
+                "priorities_remove": [],
+                "include_creator_ids": [],
+                "exclude_creator_ids": [],
+                "max_budget_share_per_creator": None,
+                "minimum_creators": None,
+                "goal_metric": "",
+                "topics": None,
+                "creator_categories": None,
+                "notes": [],
+            }
+        )
+    source: Literal["ai", "fallback"] = interpretation_source or "fallback"
+    updated = existing.model_copy(deep=True)
+    updated.original_sentence = cleaned
+    changes: list[str] = []
+    warnings: list[str] = list(updated.warnings)
+    brief_before, _ = _ensure_catalog_values(existing.brief.model_copy(deep=True))
+    brief_before_preferred = list(existing.preferred_categories)
+    notes: list[str] = list(interpretation.notes)
+    stated_go_live, stated_go_live_issue = extract_go_live_date_details(cleaned)
+    if stated_go_live is not None:
+        updated.brief.go_live_date_issue = None
+        if updated.brief.go_live_date != stated_go_live:
+            updated.brief.go_live_date = stated_go_live
+            changes.append(f"Go-live date set to {stated_go_live.isoformat()}.")
+    elif stated_go_live_issue:
+        updated.brief.go_live_date_issue = stated_go_live_issue
+        changes.append(stated_go_live_issue)
+
+    _apply_budget_and_brief_updates(updated, existing, interpretation, changes)
+    explicit_topic_labels = _apply_constraint_updates(updated, interpretation, changes, notes)
+    _sync_refinement_brief(
+        updated, interpretation, cleaned, brief_before, explicit_topic_labels, changes, notes
+    )
+    _append_refinement_summary_changes(
+        updated, existing, brief_before, brief_before_preferred, changes
+    )
     substantive = (
         updated.budget_inr != existing.budget_inr
         or updated.priorities != existing.priorities

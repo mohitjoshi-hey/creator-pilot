@@ -362,23 +362,6 @@ def infer_campaign_topics(
     return [topic for topic in FIXED_TOPICS if topic in found and topic != "other"]
 
 
-def infer_topics_from_brief(brief: Any, extra_text: str = "", sentence: str = "") -> list[str]:
-    return infer_campaign_topics(
-        product=str(getattr(brief, "product", "") or ""),
-        audience=str(getattr(brief, "audience", "") or ""),
-        priorities=list(getattr(brief, "priorities", []) or []),
-        catalog_topics=list(getattr(brief, "topics", []) or []),
-        extra_text=extra_text,
-        sentence=sentence,
-    )
-
-
-def creator_matches_topics(creator: dict[str, Any], campaign_topics: list[str]) -> bool:
-    if not campaign_topics:
-        return True
-    return str(creator.get("primary_topic", "other")) in set(campaign_topics)
-
-
 def catalog_topic_counts(creators: list[dict[str, Any]]) -> dict[str, int]:
     counts = {topic: 0 for topic in FIXED_TOPICS}
     for creator in creators:

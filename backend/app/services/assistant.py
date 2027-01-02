@@ -350,10 +350,6 @@ def build_question_answer(
     return context, fallback, target_id
 
 
-def _bounded_examples(ids: list[str], limit: int = 5) -> tuple[int, list[str]]:
-    return len(ids), ids[:limit]
-
-
 def build_change_context(
     previous: PlanRevision,
     current: PlanRevision,

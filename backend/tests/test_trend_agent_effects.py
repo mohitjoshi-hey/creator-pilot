@@ -5,29 +5,30 @@ from datetime import date
 import pytest
 from fastapi.testclient import TestClient
 
+from app.agents import trend_scout
+from app.agents.influencer_intel import assess_rising_creator
+from app.agents.trend_scout import (
+    TREND_WEIGHT_CAP,
+    assess_go_live_timing,
+    build_go_live_warning,
+    get_trend_report,
+    trend_priority_multiplier,
+)
 from app.core.config import AS_OF_DATE, TREND_SNAPSHOT_PATH
 from app.main import app
 from app.schemas.campaign import TrendOut
-from app.services import campaign_service, trend_scout
+from app.services import campaign_service
 from app.services.campaign_service import (
     CampaignService,
     _build_agent_effects,
     conflict_spend_cap_inr,
 )
-from app.services.influencer_intel import assess_rising_creator
 from app.services.optimizer import OptimizerCandidate, solve_campaign
 from app.services.predictor import DummyPredictor
 from app.services.trend_forecast import (
     TREND_TOPICS,
     backtest_topic,
     forecast_14_day_mean,
-)
-from app.services.trend_scout import (
-    TREND_WEIGHT_CAP,
-    assess_go_live_timing,
-    build_go_live_warning,
-    get_trend_report,
-    trend_priority_multiplier,
 )
 
 DEFAULT_SENTENCE = (

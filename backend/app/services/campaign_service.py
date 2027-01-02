@@ -14,6 +14,17 @@ from time import perf_counter
 from typing import Any
 from uuid import uuid4
 
+from app.agents import campaign_auditor, influencer_intel
+from app.agents.trend_scout import (
+    assess_go_live_timing,
+    build_go_live_warning,
+    forecast_window,
+    get_topic_forecast,
+    get_trend_report,
+    match_creator_to_trend,
+    trend_effect_applicable,
+    trend_priority_multiplier,
+)
 from app.core.config import (
     APPROXIMATE_TARGET_LABEL,
     AS_OF_DATE,
@@ -42,29 +53,12 @@ from app.schemas.campaign import (
     TimingAssessmentOut,
     TrendOut,
 )
-from app.services import (
-    assistant,
-    campaign_auditor,
-    explanations,
-    influencer_intel,
-    intent_parser,
-    llm,
-)
+from app.services import assistant, explanations, intent_parser, llm
 from app.services.catalog import list_creators
 from app.services.optimizer import OptimizerCandidate, solve_campaign
 from app.services.predictor import Predictor, get_predictor
 from app.services.pricing import simulated_price_inr
 from app.services.topics import catalog_topic_counts
-from app.services.trend_scout import (
-    assess_go_live_timing,
-    build_go_live_warning,
-    forecast_window,
-    get_topic_forecast,
-    get_trend_report,
-    match_creator_to_trend,
-    trend_effect_applicable,
-    trend_priority_multiplier,
-)
 
 MIN_TOPIC_CREATORS = 5
 MAX_API_ALTERNATIVES = 20
@@ -313,6 +307,512 @@ def _plan_go_live_timing(
     return warnings, assessments
 
 
+def _resolve_go_live(
+    parsed: ParsedIntent,
+) -> tuple[date, str, str, date, date, str, str | None, str]:
+    as_of_date = date.fromisoformat(AS_OF_DATE)
+    horizon_start, horizon_end_text = forecast_window()
+    horizon_end = date.fromisoformat(horizon_end_text)
+    stated_go_live = parsed.brief.go_live_date
+    go_live_date = stated_go_live or (as_of_date + timedelta(days=7))
+    go_live_source = "manager" if stated_go_live else "assumed"
+    go_live_issue = parsed.brief.go_live_date_issue
+    if stated_go_live:
+        go_live_note = f"Go-live date {go_live_date.isoformat()} was stated by the manager."
+        if go_live_issue:
+            go_live_note += (
+                f" The latest requested date could not be read: {go_live_issue} "
+                "The earlier manager-stated date was kept."
+            )
+    elif go_live_issue:
+        go_live_note = (
+            f"A go-live date was stated, but it could not be read: {go_live_issue} "
+            f"Assuming {go_live_date.isoformat()} (7 days after the as-of date "
+            f"{AS_OF_DATE}) as a fallback, not because no date was stated."
+        )
+    else:
+        go_live_note = (
+            f"No go-live date was stated; assuming {go_live_date.isoformat()} "
+            f"(7 days after the as-of date {AS_OF_DATE})."
+        )
+    return (
+        as_of_date,
+        horizon_start,
+        horizon_end_text,
+        horizon_end,
+        go_live_date,
+        go_live_source,
+        go_live_issue,
+        go_live_note,
+    )
+
+
+def _score_candidates(
+    parsed: ParsedIntent,
+    creators: list[dict[str, Any]],
+    predictions: list[Any],
+    campaign_topics: list[str],
+    go_live_date: date,
+    horizon_end: date,
+) -> tuple[list[dict[str, Any]], list[OptimizerCandidate]]:
+    items_partial: list[dict[str, Any]] = []
+    candidates: list[OptimizerCandidate] = []
+    campaign_topic_set = set(campaign_topics)
+    for creator, prediction in zip(creators, predictions, strict=True):
+        creator_id = creator["id"]
+        history = influencer_intel.compare_with_history(creator, prediction)
+        auditor = campaign_auditor.audit_creator(creator, parsed.priorities, campaign_topics)
+        metadata_topics = campaign_auditor.metadata_support_topics(creator, campaign_topics)
+        supported_by_metadata = not campaign_topics or bool(metadata_topics)
+        rising_creator = influencer_intel.assess_rising_creator(creator)
+        base_trend = match_creator_to_trend(creator)
+        trend_multiplier = trend_priority_multiplier(base_trend)
+        go_live_warning = build_go_live_warning(
+            base_trend, go_live_date=go_live_date, horizon_end=horizon_end
+        )
+        trend = base_trend.model_copy(
+            update={
+                "priority_weight_multiplier": trend_multiplier,
+                "go_live_warning": go_live_warning,
+            }
+        )
+        price = simulated_price_inr(creator["subscribers"])
+        mandatory = creator_id in parsed.included_creators
+        explicitly_excluded = creator_id in parsed.excluded_creators and not mandatory
+        avoid_reason = intent_parser.avoid_match_reason(creator, parsed.brief.things_to_avoid)
+        avoid_excluded = avoid_reason is not None and not mandatory
+        excluded = explicitly_excluded or avoid_excluded
+        primary_topic = str(creator.get("primary_topic", "other"))
+        relevant = not campaign_topics or primary_topic in campaign_topic_set
+        conflict_active = bool(
+            (relevant or mandatory)
+            and trend_effect_applicable(trend)
+            and trend.direction == "rising"
+            and auditor.review_required
+        )
+        base_spend_cap = None
+        effective_spend_cap = None
+        conflict = ConflictOut()
+        override_applied = False
+        if conflict_active:
+            base_spend_cap = conflict_spend_cap_inr(parsed.budget_inr)
+            override_applied = creator_id in parsed.conflict_overrides
+            evidence = [
+                f"Trend Scout: {trend.topic_label} {trend.growth_pct_14d:+.1f}% "
+                f"({trend.direction}; Wikipedia attention proxy only).",
+                f"Campaign Auditor: {' '.join(auditor.flags)}",
+            ]
+            cap_note = (
+                "Conflict hold: spend cap ₹0, so the creator is held out of the plan until "
+                "the manager confirms a human review."
+            )
+            if override_applied:
+                effective_spend_cap = None
+                override_note = (
+                    "Manager confirmed an override of the ₹0 conflict hold after human "
+                    "review; the creator is eligible again and the original evidence remains "
+                    "visible."
+                )
+                message = (
+                    f"Conflicting evidence remains on record: Trend Scout shows rising "
+                    f"Wikipedia attention for '{trend.topic_label}' "
+                    f"({trend.growth_pct_14d:+.1f}% 14-day forecast, attention proxy only), "
+                    f"while Campaign Auditor flags an unusual pattern for {creator_id}: "
+                    f"{' '.join(auditor.flags)} {override_note} Original guidance: "
+                    "Verify before paying. This is a flag for human review, not an accusation."
+                )
+                conflict = ConflictOut(
+                    active=True,
+                    topic_label=trend.topic_label,
+                    message=message,
+                    rule=DISAGREEMENT_RULE,
+                    spend_cap_inr=base_spend_cap,
+                    effective_spend_cap_inr=None,
+                    spend_cap_enforced=False,
+                    verify_before_paying=True,
+                    override_applied=True,
+                    override_note=override_note,
+                    evidence=evidence,
+                )
+            else:
+                effective_spend_cap = base_spend_cap
+                message = (
+                    f"Conflicting evidence: Trend Scout shows rising Wikipedia attention "
+                    f"for '{trend.topic_label}' ({trend.growth_pct_14d:+.1f}% 14-day "
+                    f"forecast, attention proxy only), while Campaign Auditor flags an "
+                    f"unusual pattern for {creator_id}: {' '.join(auditor.flags)} "
+                    f"{cap_note} Verify before paying. This is a flag for human review, "
+                    "not an accusation."
+                )
+                conflict = ConflictOut(
+                    active=True,
+                    topic_label=trend.topic_label,
+                    message=message,
+                    rule=DISAGREEMENT_RULE,
+                    spend_cap_inr=base_spend_cap,
+                    effective_spend_cap_inr=base_spend_cap,
+                    spend_cap_enforced=True,
+                    verify_before_paying=True,
+                    override_applied=False,
+                    override_note=None,
+                    evidence=evidence,
+                )
+        preferred_categories = {str(category).lower() for category in parsed.preferred_categories}
+        creator_category = str(creator.get("category_name", "")).lower()
+        creator_tags = {str(tag).lower() for tag in creator.get("tags", [])}
+        preferred_boost = (
+            1.5
+            if creator_category in preferred_categories
+            or preferred_categories.intersection(creator_tags)
+            else 1.0
+        )
+        brand_boost = 1.0 + 0.35 * auditor.brand_relevance
+        priority_weight = brand_boost * preferred_boost * trend_multiplier
+        candidates.append(
+            OptimizerCandidate(
+                creator_id=creator_id,
+                price_inr=price,
+                predicted_views=prediction.predicted_views,
+                priority_weight=priority_weight,
+                mandatory=mandatory,
+                excluded=excluded,
+                spend_cap_inr=effective_spend_cap,
+                relevant=relevant,
+                supported_by_metadata=supported_by_metadata,
+            )
+        )
+        items_partial.append(
+            {
+                "creator": creator,
+                "creator_id": creator_id,
+                "prediction": prediction,
+                "predicted_views": prediction.predicted_views,
+                "subscribers": int(creator["subscribers"]),
+                "history": history,
+                "auditor": auditor,
+                "rising_creator": rising_creator,
+                "trend": trend,
+                "conflict": conflict,
+                "price": price,
+                "priority_weight": priority_weight,
+                "brand_boost": brand_boost,
+                "preferred_boost": preferred_boost,
+                "trend_multiplier": trend_multiplier,
+                "effective_spend_cap": effective_spend_cap,
+                "explicitly_excluded": explicitly_excluded,
+                "avoid_excluded": avoid_excluded,
+                "avoid_reason": avoid_reason,
+                "mandatory": mandatory,
+                "excluded": excluded,
+                "relevant": relevant,
+                "supported_by_metadata": supported_by_metadata,
+                "metadata_topics": metadata_topics,
+            }
+        )
+    return items_partial, candidates
+
+
+def _selection_status(
+    entry: dict[str, Any],
+    *,
+    parsed: ParsedIntent,
+    selected: bool,
+    blocked_set: set[str],
+    max_share_blocked_set: set[str],
+    max_share_cap: float,
+    campaign_topics: list[str],
+    supported_target_pct: int,
+    supported_share_pct: float,
+    supported_rule_met: bool,
+) -> tuple[str, str]:
+    creator = entry["creator"]
+    creator_id = creator["id"]
+    auditor = entry["auditor"]
+    conflict = entry["conflict"]
+    price = entry["price"]
+    primary_topic = str(creator.get("primary_topic", "other"))
+    if entry["explicitly_excluded"]:
+        status = "excluded"
+        status_reason = "Excluded by manager constraint."
+    elif entry["avoid_excluded"]:
+        status = "excluded"
+        status_reason = f"Excluded by manager's avoid constraint: {entry['avoid_reason']}."
+    elif not entry["relevant"] and not selected:
+        status = "filtered_out_by_relevance"
+        status_reason = (
+            "Filtered out by relevance before optimisation: primary topic "
+            f"'{primary_topic}' is not in campaign topic(s) "
+            f"{', '.join(campaign_topics) or 'none'} "
+            f"(brand fit {auditor.brand_relevance:.2f})."
+        )
+        if conflict.override_applied:
+            status_reason += (
+                " Manager override applied so the ₹0 conflict hold is lifted, but the "
+                "creator is still not selected because it is outside the campaign "
+                "topic filter."
+            )
+    elif creator_id in blocked_set:
+        status = "blocked_by_conflict_cap"
+        status_reason = (
+            "Held out of the plan with a ₹0 conflict spend cap until the manager "
+            "confirms a human review; verify before paying."
+        )
+    elif creator_id in max_share_blocked_set:
+        status = "not_selected"
+        status_reason = (
+            f"Not selected: SIMULATED price {format_inr(price)} exceeds the max budget "
+            f"share assumption of {parsed.max_budget_share_per_creator:.0%} "
+            f"({format_inr(max_share_cap)})."
+        )
+        if conflict.override_applied:
+            status_reason = (
+                "Manager override applied, so the ₹0 conflict hold is lifted, but the "
+                "creator is still not selected: " + status_reason
+            )
+    elif selected:
+        status = "selected"
+        topics_text = ", ".join(campaign_topics) or "none"
+        metadata_gap = (
+            f"category '{creator.get('category_name', 'Unknown')}' and tags do not "
+            f"indicate campaign topic(s) {topics_text}"
+        )
+        if supported_rule_met:
+            unsupported_selection_reason = (
+                "Selected within the allowed unsupported-spend remainder: at least "
+                f"{supported_target_pct}% of planned spend goes to creators whose "
+                f"category or tags support the campaign topic(s); {metadata_gap}. "
+                "Verify relevance before paying."
+            )
+        else:
+            unsupported_selection_reason = (
+                "Chosen only because the plan cannot reach the "
+                f"{supported_target_pct}% supported-spend target without creators "
+                "whose category or tags do not support the campaign topic(s) "
+                f"(best attainable supported share {supported_share_pct:.1f}%); "
+                f"{metadata_gap}. Verify relevance before paying."
+            )
+        if creator_id in parsed.included_creators:
+            status_reason = "Mandatory inclusion by manager constraint."
+            if not entry["relevant"]:
+                status_reason += " Overrides the relevance filter."
+            if not entry["supported_by_metadata"]:
+                status_reason += (
+                    f" {metadata_gap[0].upper() + metadata_gap[1:]}; selected because "
+                    "the manager required this creator."
+                )
+        elif conflict.override_applied:
+            status_reason = (
+                "Selected after the manager confirmed a human review override of the "
+                "₹0 conflict hold; original evidence remains visible."
+            )
+            if not entry["supported_by_metadata"]:
+                status_reason += " " + unsupported_selection_reason
+        elif not entry["supported_by_metadata"]:
+            status_reason = unsupported_selection_reason
+        else:
+            status_reason = (
+                "Selected by the budget optimiser for high priority-weighted "
+                "predicted value within budget and editable assumptions."
+            )
+    else:
+        status = "not_selected"
+        if not entry["supported_by_metadata"]:
+            status_reason = (
+                "Not selected: category "
+                f"'{creator.get('category_name', 'Unknown')}' and tags do not indicate "
+                f"campaign topic(s) {', '.join(campaign_topics) or 'none'}; the plan "
+                f"targets at least {supported_target_pct}% of planned spend on "
+                "creators whose category or tags support the campaign topic(s), and "
+                "this creator was not needed within that target or the fallback plan."
+            )
+            if conflict.override_applied:
+                status_reason = (
+                    "Manager override applied, so the ₹0 conflict hold is lifted, but "
+                    + status_reason[0].lower()
+                    + status_reason[1:]
+                )
+        else:
+            status_reason = (
+                "Not selected: lower priority-weighted predicted value per simulated "
+                "rupee under the budget, relevance, max-share and minimum-creator "
+                "constraints."
+            )
+            if conflict.override_applied:
+                status_reason = (
+                    "Manager override applied, so the ₹0 conflict hold is lifted and "
+                    "the creator is eligible, but it is still not selected: lower "
+                    "priority-weighted predicted value per simulated rupee under the "
+                    "budget and current constraints."
+                )
+    return status, status_reason
+
+
+def _build_plan_items(
+    parsed: ParsedIntent,
+    items_partial: list[dict[str, Any]],
+    result: Any,
+    campaign_topics: list[str],
+    selected_set: set[str],
+    blocked_set: set[str],
+    max_share_blocked_set: set[str],
+    max_share_cap: float,
+    supported_target_pct: int,
+    supported_share_pct: float,
+    supported_rule_met: bool,
+) -> list[CreatorPlanItem]:
+    items: list[CreatorPlanItem] = []
+    for entry in items_partial:
+        creator = entry["creator"]
+        creator_id = creator["id"]
+        prediction = entry["prediction"]
+        auditor = entry["auditor"]
+        trend = entry["trend"]
+        conflict = entry["conflict"]
+        price = entry["price"]
+        selected = creator_id in selected_set
+        primary_topic = str(creator.get("primary_topic", "other"))
+        status, status_reason = _selection_status(
+            entry,
+            parsed=parsed,
+            selected=selected,
+            blocked_set=blocked_set,
+            max_share_blocked_set=max_share_blocked_set,
+            max_share_cap=max_share_cap,
+            campaign_topics=campaign_topics,
+            supported_target_pct=supported_target_pct,
+            supported_share_pct=supported_share_pct,
+            supported_rule_met=supported_rule_met,
+        )
+        recommendation = explanations.build_recommendation(
+            creator_id=creator_id,
+            selected=selected,
+            status_reason=status_reason,
+            prediction=prediction,
+            history=entry["history"],
+            auditor=auditor,
+            trend=trend,
+            conflict=conflict,
+            trend_multiplier=entry["trend_multiplier"],
+        )
+        items.append(
+            CreatorPlanItem(
+                creator_id=creator_id,
+                category_id=int(creator["category_id"]),
+                category_name=creator["category_name"],
+                tags=list(creator.get("tags", [])),
+                primary_topic=primary_topic,
+                topic_confidence=float(creator.get("topic_confidence", 0.0) or 0.0),
+                supported_by_metadata=entry["supported_by_metadata"],
+                subscribers=int(creator["subscribers"]),
+                selected=selected,
+                allocation_inr=round(result.allocations_inr.get(creator_id, 0.0), 2),
+                simulated_price_inr=round(price, 2),
+                pricing_label=PRICING_LABEL,
+                predicted_views=prediction.predicted_views,
+                lower_views=prediction.lower_views,
+                upper_views=prediction.upper_views,
+                prediction=prediction,
+                history=entry["history"],
+                auditor=auditor,
+                trend=trend,
+                conflict=conflict,
+                value_per_rupee=round(prediction.predicted_views / price if price > 0 else 0.0, 4),
+                priority_weight=round(entry["priority_weight"], 4),
+                trend_priority_multiplier=entry["trend_multiplier"],
+                rising_creator=entry["rising_creator"],
+                recommendation=recommendation,
+                selection_status=status,
+                status_reason=status_reason,
+            )
+        )
+    return items
+
+
+def _coverage_summary(
+    creators: list[dict[str, Any]],
+    items: list[CreatorPlanItem],
+    result: Any,
+    campaign_topics: list[str],
+    topic_pool_counts: dict[str, int],
+    parsed: ParsedIntent,
+    solve_time_ms: float,
+    supported_target_pct: int,
+    supported_share_pct: float,
+    supported_rule_met: bool,
+) -> dict[str, Any]:
+    pool_size = len(creators)
+    filtered_out_by_relevance = len(result.filtered_by_relevance_ids)
+    relevant_candidates = pool_size - filtered_out_by_relevance
+    excluded_by_avoid = sum(
+        1
+        for item in items
+        if item.selection_status == "excluded"
+        and item.status_reason.startswith("Excluded by manager's avoid constraint")
+    )
+    topic_coverage = {topic: int(topic_pool_counts.get(topic, 0)) for topic in campaign_topics}
+    shortage_warnings: list[str] = []
+    for topic in campaign_topics:
+        count = topic_coverage.get(topic, 0)
+        if count == 0:
+            shortage_warnings.append(
+                f"No creators in the pool are classified under topic '{topic}'; "
+                "the plan cannot cover this topic from current data."
+            )
+        elif count < MIN_TOPIC_CREATORS:
+            shortage_warnings.append(
+                f"Limited data: only {count} creator(s) in the pool are classified under "
+                f"topic '{topic}' (fewer than {MIN_TOPIC_CREATORS}); the plan may "
+                "under-represent this topic."
+            )
+    if relevant_candidates == 0:
+        shortage_warnings.append(
+            "No creators match the campaign topic(s) "
+            f"{', '.join(campaign_topics) or 'none'} after relevance filtering."
+        )
+    if result.effective_minimum_creators < parsed.minimum_creators:
+        shortage_warnings.append(
+            f"Requested at least {parsed.minimum_creators} creators, but only "
+            f"{result.effective_minimum_creators} eligible relevant creator(s) can fit "
+            "under the current budget and max-share assumption."
+        )
+    if result.total_allocated_inr > 0 and not supported_rule_met:
+        shortage_warnings.append(
+            f"Category/tag-supported creators account for {supported_share_pct:.1f}% of "
+            f"planned spend, below the {supported_target_pct}% target. The plan used the "
+            "highest supported-spend share attainable under the current budget and "
+            "constraints."
+        )
+    relevance_filter_applied = bool(campaign_topics)
+    relevance_filter_note = (
+        ""
+        if relevance_filter_applied
+        else "No campaign topic matched the request; no relevance filter was applied "
+        "(every creator passes the relevance check)."
+    )
+    coverage_note = (
+        f"Pool size {pool_size}; relevant {relevant_candidates}; filtered out by relevance "
+        f"{filtered_out_by_relevance}; excluded by avoid rules {excluded_by_avoid}; "
+        f"eligible for solver {result.available_candidate_count}; selected "
+        f"{len(result.selected_ids)}; supported-spend share {supported_share_pct:.1f}% "
+        f"(target {supported_target_pct}%); solve time {solve_time_ms:.1f} ms."
+    )
+    if relevance_filter_note:
+        coverage_note += " " + relevance_filter_note
+    if shortage_warnings:
+        coverage_note += " " + " ".join(shortage_warnings)
+    return {
+        "pool_size": pool_size,
+        "relevant_candidates": relevant_candidates,
+        "filtered_out_by_relevance": filtered_out_by_relevance,
+        "excluded_by_avoid": excluded_by_avoid,
+        "topic_coverage": topic_coverage,
+        "shortage_warnings": shortage_warnings,
+        "relevance_filter_applied": relevance_filter_applied,
+        "relevance_filter_note": relevance_filter_note,
+        "coverage_note": coverage_note,
+    }
+
+
 class CampaignService:
     def __init__(
         self, predictor: Predictor | None = None, db_path: str | Path | None = None
@@ -539,191 +1039,26 @@ class CampaignService:
         predictions = influencer_intel.predict_creators(self.predictor, creators)
         predict_ms = (perf_counter() - predict_started) * 1000.0
         campaign_topics = [str(topic) for topic in parsed.campaign_topics if str(topic).strip()]
-        campaign_topic_set = set(campaign_topics)
         topic_pool_counts = catalog_topic_counts(creators)
-        as_of_date = date.fromisoformat(AS_OF_DATE)
-        horizon_start, horizon_end_text = forecast_window()
-        horizon_end = date.fromisoformat(horizon_end_text)
-        stated_go_live = parsed.brief.go_live_date
-        go_live_date = stated_go_live or (as_of_date + timedelta(days=7))
-        go_live_source = "manager" if stated_go_live else "assumed"
-        go_live_issue = parsed.brief.go_live_date_issue
-        if stated_go_live:
-            go_live_note = f"Go-live date {go_live_date.isoformat()} was stated by the manager."
-            if go_live_issue:
-                go_live_note += (
-                    f" The latest requested date could not be read: {go_live_issue} "
-                    "The earlier manager-stated date was kept."
-                )
-        elif go_live_issue:
-            go_live_note = (
-                f"A go-live date was stated, but it could not be read: {go_live_issue} "
-                f"Assuming {go_live_date.isoformat()} (7 days after the as-of date "
-                f"{AS_OF_DATE}) as a fallback, not because no date was stated."
-            )
-        else:
-            go_live_note = (
-                f"No go-live date was stated; assuming {go_live_date.isoformat()} "
-                f"(7 days after the as-of date {AS_OF_DATE})."
-            )
-        items_partial: list[dict[str, Any]] = []
-        candidates: list[OptimizerCandidate] = []
+        (
+            as_of_date,
+            horizon_start,
+            horizon_end_text,
+            horizon_end,
+            go_live_date,
+            go_live_source,
+            go_live_issue,
+            go_live_note,
+        ) = _resolve_go_live(parsed)
         score_started = perf_counter()
-
-        for creator, prediction in zip(creators, predictions, strict=True):
-            creator_id = creator["id"]
-            history = influencer_intel.compare_with_history(creator, prediction)
-            auditor = campaign_auditor.audit_creator(creator, parsed.priorities, campaign_topics)
-            metadata_topics = campaign_auditor.metadata_support_topics(creator, campaign_topics)
-            supported_by_metadata = not campaign_topics or bool(metadata_topics)
-            rising_creator = influencer_intel.assess_rising_creator(creator)
-            base_trend = match_creator_to_trend(creator)
-            trend_multiplier = trend_priority_multiplier(base_trend)
-            go_live_warning = build_go_live_warning(
-                base_trend, go_live_date=go_live_date, horizon_end=horizon_end
-            )
-            trend = base_trend.model_copy(
-                update={
-                    "priority_weight_multiplier": trend_multiplier,
-                    "go_live_warning": go_live_warning,
-                }
-            )
-            price = simulated_price_inr(creator["subscribers"])
-            mandatory = creator_id in parsed.included_creators
-            explicitly_excluded = creator_id in parsed.excluded_creators and not mandatory
-            avoid_reason = intent_parser.avoid_match_reason(creator, parsed.brief.things_to_avoid)
-            avoid_excluded = avoid_reason is not None and not mandatory
-            excluded = explicitly_excluded or avoid_excluded
-            primary_topic = str(creator.get("primary_topic", "other"))
-            relevant = not campaign_topics or primary_topic in campaign_topic_set
-            conflict_active = bool(
-                (relevant or mandatory)
-                and trend_effect_applicable(trend)
-                and trend.direction == "rising"
-                and auditor.review_required
-            )
-            base_spend_cap = None
-            effective_spend_cap = None
-            conflict = ConflictOut()
-            override_applied = False
-            if conflict_active:
-                base_spend_cap = conflict_spend_cap_inr(parsed.budget_inr)
-                override_applied = creator_id in parsed.conflict_overrides
-                evidence = [
-                    f"Trend Scout: {trend.topic_label} {trend.growth_pct_14d:+.1f}% "
-                    f"({trend.direction}; Wikipedia attention proxy only).",
-                    f"Campaign Auditor: {' '.join(auditor.flags)}",
-                ]
-                cap_note = (
-                    "Conflict hold: spend cap ₹0, so the creator is held out of the plan until "
-                    "the manager confirms a human review."
-                )
-                if override_applied:
-                    effective_spend_cap = None
-                    override_note = (
-                        "Manager confirmed an override of the ₹0 conflict hold after human "
-                        "review; the creator is eligible again and the original evidence remains "
-                        "visible."
-                    )
-                    message = (
-                        f"Conflicting evidence remains on record: Trend Scout shows rising "
-                        f"Wikipedia attention for '{trend.topic_label}' "
-                        f"({trend.growth_pct_14d:+.1f}% 14-day forecast, attention proxy only), "
-                        f"while Campaign Auditor flags an unusual pattern for {creator_id}: "
-                        f"{' '.join(auditor.flags)} {override_note} Original guidance: "
-                        "Verify before paying. This is a flag for human review, not an accusation."
-                    )
-                    conflict = ConflictOut(
-                        active=True,
-                        topic_label=trend.topic_label,
-                        message=message,
-                        rule=DISAGREEMENT_RULE,
-                        spend_cap_inr=base_spend_cap,
-                        effective_spend_cap_inr=None,
-                        spend_cap_enforced=False,
-                        verify_before_paying=True,
-                        override_applied=True,
-                        override_note=override_note,
-                        evidence=evidence,
-                    )
-                else:
-                    effective_spend_cap = base_spend_cap
-                    message = (
-                        f"Conflicting evidence: Trend Scout shows rising Wikipedia attention "
-                        f"for '{trend.topic_label}' ({trend.growth_pct_14d:+.1f}% 14-day "
-                        f"forecast, attention proxy only), while Campaign Auditor flags an "
-                        f"unusual pattern for {creator_id}: {' '.join(auditor.flags)} "
-                        f"{cap_note} Verify before paying. This is a flag for human review, "
-                        "not an accusation."
-                    )
-                    conflict = ConflictOut(
-                        active=True,
-                        topic_label=trend.topic_label,
-                        message=message,
-                        rule=DISAGREEMENT_RULE,
-                        spend_cap_inr=base_spend_cap,
-                        effective_spend_cap_inr=base_spend_cap,
-                        spend_cap_enforced=True,
-                        verify_before_paying=True,
-                        override_applied=False,
-                        override_note=None,
-                        evidence=evidence,
-                    )
-            preferred_categories = {
-                str(category).lower() for category in parsed.preferred_categories
-            }
-            creator_category = str(creator.get("category_name", "")).lower()
-            creator_tags = {str(tag).lower() for tag in creator.get("tags", [])}
-            preferred_boost = (
-                1.5
-                if creator_category in preferred_categories
-                or preferred_categories.intersection(creator_tags)
-                else 1.0
-            )
-            brand_boost = 1.0 + 0.35 * auditor.brand_relevance
-            priority_weight = brand_boost * preferred_boost * trend_multiplier
-            candidates.append(
-                OptimizerCandidate(
-                    creator_id=creator_id,
-                    price_inr=price,
-                    predicted_views=prediction.predicted_views,
-                    priority_weight=priority_weight,
-                    mandatory=mandatory,
-                    excluded=excluded,
-                    spend_cap_inr=effective_spend_cap,
-                    relevant=relevant,
-                    supported_by_metadata=supported_by_metadata,
-                )
-            )
-            items_partial.append(
-                {
-                    "creator": creator,
-                    "creator_id": creator_id,
-                    "prediction": prediction,
-                    "predicted_views": prediction.predicted_views,
-                    "subscribers": int(creator["subscribers"]),
-                    "history": history,
-                    "auditor": auditor,
-                    "rising_creator": rising_creator,
-                    "trend": trend,
-                    "conflict": conflict,
-                    "price": price,
-                    "priority_weight": priority_weight,
-                    "brand_boost": brand_boost,
-                    "preferred_boost": preferred_boost,
-                    "trend_multiplier": trend_multiplier,
-                    "effective_spend_cap": effective_spend_cap,
-                    "explicitly_excluded": explicitly_excluded,
-                    "avoid_excluded": avoid_excluded,
-                    "avoid_reason": avoid_reason,
-                    "mandatory": mandatory,
-                    "excluded": excluded,
-                    "relevant": relevant,
-                    "supported_by_metadata": supported_by_metadata,
-                    "metadata_topics": metadata_topics,
-                }
-            )
-
+        items_partial, candidates = _score_candidates(
+            parsed,
+            creators,
+            predictions,
+            campaign_topics,
+            go_live_date,
+            horizon_end,
+        )
         score_ms = (perf_counter() - score_started) * 1000.0
         solve_started = perf_counter()
         result = solve_campaign(
@@ -742,175 +1077,19 @@ class CampaignService:
         supported_rule_met = result.supported_spend_rule_met
         explain_started = perf_counter()
 
-        items: list[CreatorPlanItem] = []
-        for entry in items_partial:
-            creator = entry["creator"]
-            creator_id = creator["id"]
-            prediction = entry["prediction"]
-            auditor = entry["auditor"]
-            trend = entry["trend"]
-            conflict = entry["conflict"]
-            price = entry["price"]
-            selected = creator_id in selected_set
-            primary_topic = str(creator.get("primary_topic", "other"))
-            if entry["explicitly_excluded"]:
-                status = "excluded"
-                status_reason = "Excluded by manager constraint."
-            elif entry["avoid_excluded"]:
-                status = "excluded"
-                status_reason = f"Excluded by manager's avoid constraint: {entry['avoid_reason']}."
-            elif not entry["relevant"] and not selected:
-                status = "filtered_out_by_relevance"
-                status_reason = (
-                    "Filtered out by relevance before optimisation: primary topic "
-                    f"'{primary_topic}' is not in campaign topic(s) "
-                    f"{', '.join(campaign_topics) or 'none'} "
-                    f"(brand fit {auditor.brand_relevance:.2f})."
-                )
-                if conflict.override_applied:
-                    status_reason += (
-                        " Manager override applied so the ₹0 conflict hold is lifted, but the "
-                        "creator is still not selected because it is outside the campaign "
-                        "topic filter."
-                    )
-            elif creator_id in blocked_set:
-                status = "blocked_by_conflict_cap"
-                status_reason = (
-                    "Held out of the plan with a ₹0 conflict spend cap until the manager "
-                    "confirms a human review; verify before paying."
-                )
-            elif creator_id in max_share_blocked_set:
-                status = "not_selected"
-                status_reason = (
-                    f"Not selected: SIMULATED price {format_inr(price)} exceeds the max budget "
-                    f"share assumption of {parsed.max_budget_share_per_creator:.0%} "
-                    f"({format_inr(max_share_cap)})."
-                )
-                if conflict.override_applied:
-                    status_reason = (
-                        "Manager override applied, so the ₹0 conflict hold is lifted, but the "
-                        "creator is still not selected: " + status_reason
-                    )
-            elif selected:
-                status = "selected"
-                topics_text = ", ".join(campaign_topics) or "none"
-                metadata_gap = (
-                    f"category '{creator.get('category_name', 'Unknown')}' and tags do not "
-                    f"indicate campaign topic(s) {topics_text}"
-                )
-                if supported_rule_met:
-                    unsupported_selection_reason = (
-                        "Selected within the allowed unsupported-spend remainder: at least "
-                        f"{supported_target_pct}% of planned spend goes to creators whose "
-                        f"category or tags support the campaign topic(s); {metadata_gap}. "
-                        "Verify relevance before paying."
-                    )
-                else:
-                    unsupported_selection_reason = (
-                        "Chosen only because the plan cannot reach the "
-                        f"{supported_target_pct}% supported-spend target without creators "
-                        "whose category or tags do not support the campaign topic(s) "
-                        f"(best attainable supported share {supported_share_pct:.1f}%); "
-                        f"{metadata_gap}. Verify relevance before paying."
-                    )
-                if creator_id in parsed.included_creators:
-                    status_reason = "Mandatory inclusion by manager constraint."
-                    if not entry["relevant"]:
-                        status_reason += " Overrides the relevance filter."
-                    if not entry["supported_by_metadata"]:
-                        status_reason += (
-                            f" {metadata_gap[0].upper() + metadata_gap[1:]}; selected because "
-                            "the manager required this creator."
-                        )
-                elif conflict.override_applied:
-                    status_reason = (
-                        "Selected after the manager confirmed a human review override of the "
-                        "₹0 conflict hold; original evidence remains visible."
-                    )
-                    if not entry["supported_by_metadata"]:
-                        status_reason += " " + unsupported_selection_reason
-                elif not entry["supported_by_metadata"]:
-                    status_reason = unsupported_selection_reason
-                else:
-                    status_reason = (
-                        "Selected by the budget optimiser for high priority-weighted "
-                        "predicted value within budget and editable assumptions."
-                    )
-            else:
-                status = "not_selected"
-                if not entry["supported_by_metadata"]:
-                    status_reason = (
-                        "Not selected: category "
-                        f"'{creator.get('category_name', 'Unknown')}' and tags do not indicate "
-                        f"campaign topic(s) {', '.join(campaign_topics) or 'none'}; the plan "
-                        f"targets at least {supported_target_pct}% of planned spend on "
-                        "creators whose category or tags support the campaign topic(s), and "
-                        "this creator was not needed within that target or the fallback plan."
-                    )
-                    if conflict.override_applied:
-                        status_reason = (
-                            "Manager override applied, so the ₹0 conflict hold is lifted, but "
-                            + status_reason[0].lower()
-                            + status_reason[1:]
-                        )
-                else:
-                    status_reason = (
-                        "Not selected: lower priority-weighted predicted value per simulated "
-                        "rupee under the budget, relevance, max-share and minimum-creator "
-                        "constraints."
-                    )
-                    if conflict.override_applied:
-                        status_reason = (
-                            "Manager override applied, so the ₹0 conflict hold is lifted and "
-                            "the creator is eligible, but it is still not selected: lower "
-                            "priority-weighted predicted value per simulated rupee under the "
-                            "budget and current constraints."
-                        )
-            recommendation = explanations.build_recommendation(
-                creator_id=creator_id,
-                selected=selected,
-                status_reason=status_reason,
-                prediction=prediction,
-                history=entry["history"],
-                auditor=auditor,
-                trend=trend,
-                conflict=conflict,
-                trend_multiplier=entry["trend_multiplier"],
-            )
-            items.append(
-                CreatorPlanItem(
-                    creator_id=creator_id,
-                    category_id=int(creator["category_id"]),
-                    category_name=creator["category_name"],
-                    tags=list(creator.get("tags", [])),
-                    primary_topic=primary_topic,
-                    topic_confidence=float(creator.get("topic_confidence", 0.0) or 0.0),
-                    supported_by_metadata=entry["supported_by_metadata"],
-                    subscribers=int(creator["subscribers"]),
-                    selected=selected,
-                    allocation_inr=round(result.allocations_inr.get(creator_id, 0.0), 2),
-                    simulated_price_inr=round(price, 2),
-                    pricing_label=PRICING_LABEL,
-                    predicted_views=prediction.predicted_views,
-                    lower_views=prediction.lower_views,
-                    upper_views=prediction.upper_views,
-                    prediction=prediction,
-                    history=entry["history"],
-                    auditor=auditor,
-                    trend=trend,
-                    conflict=conflict,
-                    value_per_rupee=round(
-                        prediction.predicted_views / price if price > 0 else 0.0, 4
-                    ),
-                    priority_weight=round(entry["priority_weight"], 4),
-                    trend_priority_multiplier=entry["trend_multiplier"],
-                    rising_creator=entry["rising_creator"],
-                    recommendation=recommendation,
-                    selection_status=status,
-                    status_reason=status_reason,
-                )
-            )
-
+        items = _build_plan_items(
+            parsed,
+            items_partial,
+            result,
+            campaign_topics,
+            selected_set,
+            blocked_set,
+            max_share_blocked_set,
+            max_share_cap,
+            supported_target_pct,
+            supported_share_pct,
+            supported_rule_met,
+        )
         items.sort(
             key=lambda item: (item.selected, item.allocation_inr, item.predicted_views),
             reverse=True,
@@ -940,67 +1119,27 @@ class CampaignService:
             go_live_warnings = [go_live_issue, *go_live_warnings]
         agent_effects = _build_agent_effects(items_partial, result, parsed)
 
-        pool_size = len(creators)
-        filtered_out_by_relevance = len(result.filtered_by_relevance_ids)
-        relevant_candidates = pool_size - filtered_out_by_relevance
-        excluded_by_avoid = sum(
-            1
-            for item in items
-            if item.selection_status == "excluded"
-            and item.status_reason.startswith("Excluded by manager's avoid constraint")
+        coverage = _coverage_summary(
+            creators,
+            items,
+            result,
+            campaign_topics,
+            topic_pool_counts,
+            parsed,
+            solve_time_ms,
+            supported_target_pct,
+            supported_share_pct,
+            supported_rule_met,
         )
-        topic_coverage = {topic: int(topic_pool_counts.get(topic, 0)) for topic in campaign_topics}
-        shortage_warnings: list[str] = []
-        for topic in campaign_topics:
-            count = topic_coverage.get(topic, 0)
-            if count == 0:
-                shortage_warnings.append(
-                    f"No creators in the pool are classified under topic '{topic}'; "
-                    "the plan cannot cover this topic from current data."
-                )
-            elif count < MIN_TOPIC_CREATORS:
-                shortage_warnings.append(
-                    f"Limited data: only {count} creator(s) in the pool are classified under "
-                    f"topic '{topic}' (fewer than {MIN_TOPIC_CREATORS}); the plan may "
-                    "under-represent this topic."
-                )
-        if relevant_candidates == 0:
-            shortage_warnings.append(
-                "No creators match the campaign topic(s) "
-                f"{', '.join(campaign_topics) or 'none'} after relevance filtering."
-            )
-        if result.effective_minimum_creators < parsed.minimum_creators:
-            shortage_warnings.append(
-                f"Requested at least {parsed.minimum_creators} creators, but only "
-                f"{result.effective_minimum_creators} eligible relevant creator(s) can fit "
-                "under the current budget and max-share assumption."
-            )
-        if result.total_allocated_inr > 0 and not supported_rule_met:
-            shortage_warnings.append(
-                f"Category/tag-supported creators account for {supported_share_pct:.1f}% of "
-                f"planned spend, below the {supported_target_pct}% target. The plan used the "
-                "highest supported-spend share attainable under the current budget and "
-                "constraints."
-            )
-        relevance_filter_applied = bool(campaign_topics)
-        relevance_filter_note = (
-            ""
-            if relevance_filter_applied
-            else "No campaign topic matched the request; no relevance filter was applied "
-            "(every creator passes the relevance check)."
-        )
-        coverage_note = (
-            f"Pool size {pool_size}; relevant {relevant_candidates}; filtered out by relevance "
-            f"{filtered_out_by_relevance}; excluded by avoid rules {excluded_by_avoid}; "
-            f"eligible for solver {result.available_candidate_count}; selected "
-            f"{len(result.selected_ids)}; supported-spend share {supported_share_pct:.1f}% "
-            f"(target {supported_target_pct}%); solve time {solve_time_ms:.1f} ms."
-        )
-        if relevance_filter_note:
-            coverage_note += " " + relevance_filter_note
-        if shortage_warnings:
-            coverage_note += " " + " ".join(shortage_warnings)
-
+        pool_size = coverage["pool_size"]
+        relevant_candidates = coverage["relevant_candidates"]
+        filtered_out_by_relevance = coverage["filtered_out_by_relevance"]
+        excluded_by_avoid = coverage["excluded_by_avoid"]
+        topic_coverage = coverage["topic_coverage"]
+        shortage_warnings = coverage["shortage_warnings"]
+        relevance_filter_applied = coverage["relevance_filter_applied"]
+        relevance_filter_note = coverage["relevance_filter_note"]
+        coverage_note = coverage["coverage_note"]
         version = 1 if previous_revision is None else previous_revision.version + 1
         explain_ms = (perf_counter() - explain_started) * 1000.0
         plan_time_ms = (perf_counter() - plan_started) * 1000.0

@@ -96,6 +96,49 @@ function RevisionDiff({
   )
 }
 
+function RevisionCreatorList({
+  items,
+  total,
+  emptyText,
+  noun,
+  toneClass,
+}: {
+  items: Array<Record<string, string | number>>
+  total: number
+  emptyText: string
+  noun: 'dropped' | 'added'
+  toneClass: string
+}) {
+  if (items.length === 0) {
+    return <p className="mt-2 text-sm text-slate-500">{emptyText}</p>
+  }
+  return (
+    <>
+      <ul
+        className={`mt-2.5 divide-y divide-slate-100 overflow-hidden rounded-md border border-slate-200 ${toneClass}`}
+      >
+        {items.map((item) => (
+          <li
+            key={String(item.creator_id)}
+            className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-sm"
+          >
+            <span className="font-medium text-slate-950">{String(item.creator_id)}</span>
+            <span className="text-right text-xs text-slate-500">
+              {String(item.category_name)} ·{' '}
+              <span className="tabular-nums">{formatInr(Number(item.allocation_inr))}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+      {total > items.length && (
+        <p className="mt-2 text-xs text-slate-500">
+          Showing {items.length} example IDs of {total} {noun} creators.
+        </p>
+      )}
+    </>
+  )
+}
+
 export function HistoryTab({ campaign }: { campaign: CampaignOut }) {
   const revision = campaign.current_revision
   const givenUp = revision.explanations.what_was_given_up
@@ -155,71 +198,25 @@ export function HistoryTab({ campaign }: { campaign: CampaignOut }) {
               <h3 className="text-xs font-medium text-slate-500">
                 Dropped in this revision ({givenUp.dropped_count})
               </h3>
-              {givenUp.dropped_creators.length === 0 ? (
-                <p className="mt-2 text-sm text-slate-500">No creators were dropped.</p>
-              ) : (
-                <>
-                  <ul className="mt-2.5 divide-y divide-slate-100 overflow-hidden rounded-md border border-slate-200 bg-rose-50/30">
-                    {givenUp.dropped_creators.map((item) => (
-                      <li
-                        key={String(item.creator_id)}
-                        className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-sm"
-                      >
-                        <span className="font-medium text-slate-950">
-                          {String(item.creator_id)}
-                        </span>
-                        <span className="text-right text-xs text-slate-500">
-                          {String(item.category_name)} ·{' '}
-                          <span className="tabular-nums">
-                            {formatInr(Number(item.allocation_inr))}
-                          </span>
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                  {givenUp.dropped_count > givenUp.dropped_creators.length && (
-                    <p className="mt-2 text-xs text-slate-500">
-                      Showing {givenUp.dropped_creators.length} example IDs of{' '}
-                      {givenUp.dropped_count} dropped creators.
-                    </p>
-                  )}
-                </>
-              )}
+              <RevisionCreatorList
+                items={givenUp.dropped_creators}
+                total={givenUp.dropped_count}
+                emptyText="No creators were dropped."
+                noun="dropped"
+                toneClass="bg-rose-50/30"
+              />
             </div>
             <div>
               <h3 className="text-xs font-medium text-slate-500">
                 Added in this revision ({givenUp.added_count})
               </h3>
-              {givenUp.added_creators.length === 0 ? (
-                <p className="mt-2 text-sm text-slate-500">No creators were added.</p>
-              ) : (
-                <>
-                  <ul className="mt-2.5 divide-y divide-slate-100 overflow-hidden rounded-md border border-slate-200 bg-emerald-50/30">
-                    {givenUp.added_creators.map((item) => (
-                      <li
-                        key={String(item.creator_id)}
-                        className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-sm"
-                      >
-                        <span className="font-medium text-slate-950">
-                          {String(item.creator_id)}
-                        </span>
-                        <span className="text-right text-xs text-slate-500">
-                          {String(item.category_name)} ·{' '}
-                          <span className="tabular-nums">
-                            {formatInr(Number(item.allocation_inr))}
-                          </span>
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                  {givenUp.added_count > givenUp.added_creators.length && (
-                    <p className="mt-2 text-xs text-slate-500">
-                      Showing {givenUp.added_creators.length} example IDs of {givenUp.added_count}{' '}
-                      added creators.
-                    </p>
-                  )}
-                </>
-              )}
+              <RevisionCreatorList
+                items={givenUp.added_creators}
+                total={givenUp.added_count}
+                emptyText="No creators were added."
+                noun="added"
+                toneClass="bg-emerald-50/30"
+              />
             </div>
           </div>
         </Panel>

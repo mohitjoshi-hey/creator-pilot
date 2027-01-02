@@ -765,7 +765,6 @@ def main() -> int:
         if TEST_START <= d0 <= TEST_END and target is not None and not record["blacklisted"]:
             titles_by_channel[record["channel"]].append(title)
 
-    # Pool every eligible test-period creator.
     pool: dict[str, list[dict]] = defaultdict(list)
     for r in records:
         if TEST_START <= r["d0"] <= TEST_END and r["target"] is not None and not r["blacklisted"]:
