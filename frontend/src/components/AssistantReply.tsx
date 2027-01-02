@@ -6,7 +6,7 @@ import {
   understandingSourceLabel,
 } from '../lib/assistantSource'
 import { plainLanguage } from '../lib/copy'
-import { Alert, StatusTag } from './ui'
+import { StatusTag } from './ui'
 
 const ROUTE_LABEL: Record<AssistantResponse['route'], string> = {
   change_plan: 'Plan updated',
@@ -39,66 +39,62 @@ export function AssistantReply({
   return (
     <div className="cp-fade-in space-y-3">
       {response && (
-        <section className="rounded-lg border border-slate-200 bg-white p-4">
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div className="flex items-start gap-2.5">
-              <span className="mt-0.5 text-slate-400">
-                <MessageSquareText className="h-4 w-4" aria-hidden="true" />
-              </span>
-              <div className="min-w-0">
-                <div className="text-xs font-medium text-indigo-600">
+        <section className="flex items-start gap-3">
+          <span className="mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-500">
+            <MessageSquareText className="h-3.5 w-3.5" aria-hidden="true" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-medium text-slate-700">Creator Pilot</span>
+                <span className="text-xs font-medium text-teal-700">
                   {ROUTE_LABEL[response.route]}
-                </div>
-                {response.question && (
-                  <p className="mt-0.5 text-xs text-slate-500">“{plainLanguage(response.question)}”</p>
-                )}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <StatusTag tone={usedAi ? 'accent' : 'neutral'}>
+                  {assistantResponseSourceLabel(response)}
+                </StatusTag>
+                <StatusTag tone={response.understanding_source === 'ai' ? 'accent' : 'neutral'}>
+                  {understandingSourceLabel(response)}
+                </StatusTag>
               </div>
             </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <StatusTag tone={usedAi ? 'accent' : 'neutral'}>
-                {assistantResponseSourceLabel(response)}
-              </StatusTag>
-              <StatusTag tone={response.understanding_source === 'ai' ? 'accent' : 'neutral'}>
-                {understandingSourceLabel(response)}
-              </StatusTag>
-            </div>
-          </div>
 
-          {response.fallback_notice && (
-            <Alert tone="warning" className="mt-3">
-              {response.fallback_notice}
-            </Alert>
-          )}
+            {response.fallback_notice && (
+              <p className="mt-2 border-l-2 border-amber-400 pl-3 text-xs leading-5 text-amber-900">
+                {response.fallback_notice}
+              </p>
+            )}
 
-          <div className="mt-3 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs leading-5 text-slate-600">
-            <div className="font-medium text-slate-700">How I read your message</div>
-            <p className="mt-0.5">
+            <p className="mt-2 whitespace-pre-line text-sm leading-6 text-slate-700">
+              {plainLanguage(response.message)}
+            </p>
+
+            <div className="mt-3 border-t border-slate-100 pt-2.5 text-xs leading-5 text-slate-500">
+              <span className="font-medium text-slate-600">How I read your message:</span>{' '}
               {understoodSummary(response)}
               {response.route === 'change_plan' && response.changed.length === 0
                 ? ' No plan changes were applied.'
                 : ''}
-            </p>
-            {response.changed.length > 0 && (
-              <ul className="mt-2 flex flex-wrap gap-1.5">
-                {response.changed.map((change) => (
-                  <li
-                    key={change}
-                    className="rounded border border-indigo-200 bg-white px-2 py-0.5 text-slate-700"
-                  >
-                    {plainLanguage(change)}
-                  </li>
-                ))}
-              </ul>
-            )}
+              {response.changed.length > 0 && (
+                <ul className="mt-2 flex flex-wrap gap-1.5">
+                  {response.changed.map((change) => (
+                    <li
+                      key={change}
+                      className="rounded border border-teal-200 bg-teal-50/60 px-2 py-0.5 text-slate-700"
+                    >
+                      {plainLanguage(change)}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           </div>
-
-          <p className="mt-3 whitespace-pre-line text-sm leading-6 text-slate-700">
-            {plainLanguage(response.message)}
-          </p>
         </section>
       )}
       {followUp && (
-        <div className="flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-950">
+        <div className="flex items-start gap-2.5 border-l-2 border-amber-400 pl-3 text-sm leading-5 text-amber-950">
           <HelpCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
           <div>
             <span className="font-semibold">One follow-up:</span> {plainLanguage(followUp)}

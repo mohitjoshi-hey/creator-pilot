@@ -53,14 +53,14 @@ function NavLink({
         event.preventDefault()
         onNavigate(route.id)
       }}
-      className={`flex min-h-9 items-center gap-2.5 rounded-md px-3 py-2 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/50 ${
+      className={`flex min-h-9 items-center gap-2.5 rounded-md px-3 py-2 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700/50 ${
         active
           ? 'bg-slate-100 font-medium text-slate-950'
           : 'text-slate-600 hover:bg-slate-50 hover:text-slate-950'
       }`}
     >
       <Icon
-        className={`h-4 w-4 shrink-0 ${active ? 'text-indigo-600' : 'text-slate-400'}`}
+        className={`h-4 w-4 shrink-0 ${active ? 'text-teal-700' : 'text-slate-400'}`}
         aria-hidden="true"
       />
       <span className="truncate">{route.label}</span>
@@ -78,7 +78,7 @@ function NavList({
   return (
     <nav aria-label="Main navigation" className="space-y-6">
       <div>
-        <div className="px-3 pb-2 text-[11px] font-medium text-slate-400">Workspace</div>
+        <div className="px-3 pb-2 text-xs font-medium text-slate-400">Workspace</div>
         <ul className="space-y-0.5">
           {WORKSPACE_ROUTES.map((item) => (
             <li key={item.id}>
@@ -88,7 +88,7 @@ function NavList({
         </ul>
       </div>
       <div>
-        <div className="px-3 pb-2 text-[11px] font-medium text-slate-400">Reference</div>
+        <div className="px-3 pb-2 text-xs font-medium text-slate-400">Reference</div>
         <ul className="space-y-0.5">
           {REFERENCE_ROUTES.map((item) => (
             <li key={item.id}>
@@ -112,13 +112,15 @@ function ServiceStatus({ health }: { health: HealthOut | null }) {
             className={`h-1.5 w-1.5 rounded-full ${healthy ? 'bg-emerald-500' : 'bg-amber-400'}`}
             aria-hidden="true"
           />
-          {healthy ? 'Connected' : 'Checking'}
+          {healthy ? 'Connected' : 'Starting server...'}
         </span>
       </div>
       <dl className="mt-3 space-y-1.5 text-slate-500">
         <div className="flex items-center justify-between gap-2">
           <dt>Data as of</dt>
-          <dd className="font-medium text-slate-700">{health?.as_of_date ?? '2024-12-10'}</dd>
+          <dd className="font-medium tabular-nums text-slate-700">
+            {health?.as_of_date ?? '2024-12-10'}
+          </dd>
         </div>
         <div className="flex items-center justify-between gap-2">
           <dt>Pricing</dt>
@@ -148,8 +150,8 @@ export function AppShell({
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-950 lg:grid lg:grid-cols-[240px_minmax(0,1fr)]">
-      <aside className="sticky top-0 hidden h-screen flex-col border-r border-slate-200 bg-white lg:flex">
+    <div className="min-h-screen bg-slate-50 text-slate-950">
+      <aside className="fixed inset-y-0 left-0 z-40 hidden w-60 flex-col border-r border-slate-200 bg-white lg:flex">
         <div className="flex items-center gap-2.5 px-5 py-5">
           <BrandMark />
           <div className="min-w-0">
@@ -165,7 +167,7 @@ export function AppShell({
         <ServiceStatus health={health} />
       </aside>
 
-      <div className="flex min-w-0 flex-col">
+      <div className="flex min-h-screen min-w-0 flex-col lg:pl-60">
         <header className="sticky top-0 z-30 border-b border-slate-200 bg-white lg:hidden">
           <div className="flex items-center justify-between gap-3 px-4 py-3">
             <a
@@ -187,7 +189,7 @@ export function AppShell({
               aria-expanded={mobileMenuOpen}
               aria-controls="mobile-navigation"
               aria-label={mobileMenuOpen ? 'Close navigation' : 'Open navigation'}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-slate-300 text-slate-600 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/50"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-slate-300 text-slate-600 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700/50"
             >
               {mobileMenuOpen ? (
                 <X className="h-4 w-4" aria-hidden="true" />
@@ -209,7 +211,7 @@ export function AppShell({
           )}
         </header>
 
-        <main className="mx-auto w-full max-w-[1240px] flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+        <main className="mx-auto w-full max-w-[1240px] flex-1 px-4 py-6 sm:px-6 lg:px-10 lg:py-8">
           {children}
         </main>
       </div>

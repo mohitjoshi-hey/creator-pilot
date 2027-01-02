@@ -25,7 +25,7 @@ export function OverviewPage({
       <div className="cp-fade-in">
         <PageHeader
           title="Overview"
-          description="A snapshot of your current campaign plan and what needs attention."
+          description="Your current campaign plan at a glance."
         />
         <Panel className="p-6">
           <h2 className="text-base font-semibold text-slate-950">No campaign yet</h2>
@@ -70,7 +70,7 @@ export function OverviewPage({
     <div className="cp-fade-in">
       <PageHeader
         title="Overview"
-        description="A snapshot of your current campaign plan and what needs attention."
+        description="Your current campaign plan at a glance."
         actions={<ChangePlanLink onNavigate={onNavigate} />}
       />
       <RecommendationSummary

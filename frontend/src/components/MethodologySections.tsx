@@ -19,8 +19,8 @@ function Section({
 
 function ShowDetails({ children }: { children: ReactNode }) {
   return (
-    <details className="rounded-md border border-slate-200 bg-slate-50 px-4 py-3">
-      <summary className="cursor-pointer text-xs font-medium text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/50">
+    <details className="border-t border-slate-200 pt-3">
+      <summary className="cursor-pointer text-xs font-medium text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700/50">
         Show details
       </summary>
       <div className="mt-3 space-y-3 text-sm leading-6 text-slate-600">{children}</div>
@@ -122,7 +122,7 @@ export function MethodologySections({
                 <span className="font-medium text-slate-900">Interval detail.</span> Coverage
                 varies by how much history is available.
               </p>
-              <div className="rounded-md border border-slate-200 bg-white p-4">
+              <div className="border-t border-slate-200 pt-4 first:border-t-0 first:pt-0">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-sm font-semibold text-slate-900">
                     Measured evaluation summary
@@ -176,8 +176,8 @@ export function MethodologySections({
           </Section>
 
           <Section title="Evaluation results including negative findings">
-            <div className="grid gap-3">
-              <div className="rounded-md border border-slate-200 bg-white p-4">
+            <div className="grid gap-4">
+              <div className="border-t border-slate-200 pt-4 first:border-t-0 first:pt-0">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-sm font-semibold text-slate-900">
                     Single campaign test vs most-followed baseline
@@ -186,14 +186,14 @@ export function MethodologySections({
                 </div>
                 <p className="mt-2 text-xs leading-5 text-slate-600">
                   On one full test snapshot (₹10,00,000 budget, same SIMULATED prices), the
-                  model-optimised plan realised 11,717,944 approximate day-7 proxy views across
+                  model-optimised plan realised 1,17,17,944 approximate day-7 proxy views across
                   11 creators (₹9,92,000 SIMULATED spend), while the most-followed greedy baseline
-                  realised 70,485,469 across 6 creators (₹9,99,000 SIMULATED spend). The model did
+                  realised 7,04,85,469 across 6 creators (₹9,99,000 SIMULATED spend). The model did
                   not win this single test; the most-followed plan captured one extreme
-                  upper-tail video. Model picks had a higher realised median (170,726 vs 70,032).
+                  upper-tail video. Model picks had a higher realised median (1,70,726 vs 70,032).
                 </p>
               </div>
-              <div className="rounded-md border border-slate-200 bg-white p-4">
+              <div className="border-t border-slate-200 pt-4 first:border-t-0 first:pt-0">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-sm font-semibold text-slate-900">
                     500 random candidate pools of 200 creators
@@ -204,12 +204,12 @@ export function MethodologySections({
                   With the same ₹10,00,000 budget and SIMULATED prices, the blended model had the
                   highest realised total proxy views in 55.8% of pools (win rate 0.558), versus
                   23.6% (0.236) for most-followed and 20.6% (0.206) for recent-average. The
-                  model&apos;s median realised total was 1,850,178 vs 1,625,308 for most-followed;
+                  model&apos;s median realised total was 18,50,178 vs 16,25,308 for most-followed;
                   head-to-head the model beat most-followed 369 wins / 131 losses / 0 ties (win
                   rate 0.738). Both the single negative result and these pool results are shown.
                 </p>
               </div>
-              <div className="rounded-md border border-slate-200 bg-white p-4">
+              <div className="border-t border-slate-200 pt-4 first:border-t-0 first:pt-0">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-sm font-semibold text-slate-900">History weight sensitivity</h3>
                   <StatusTag tone="warning">Depends on split</StatusTag>
@@ -286,7 +286,7 @@ export function MethodologySections({
                 payment holds.
               </p>
             </ShowDetails>
-            <div className="rounded-md border border-slate-200 bg-slate-50 p-4 text-sm">
+            <div className="border-l-2 border-slate-300 pl-3 text-sm">
               <span className="font-medium text-slate-900">SIMULATED pricing formula:</span> price
               per sponsored video post ={' '}
               <span className="font-medium text-slate-900">

@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.core.formatting import format_inr
+from app.core.formatting import format_inr, format_views
 from app.schemas.campaign import MessageInterpretation
 from app.services import intent_parser, llm
 from app.services.campaign_service import CampaignService
@@ -557,7 +557,7 @@ def test_why_this_creator_names_id_and_numbers():
     reply = service.refine_campaign(campaign_id, f"Why this creator? {item.creator_id}")
     message = reply.assistant_response.message
     assert item.creator_id in message
-    assert f"{item.predicted_views:,.0f}" in message
+    assert format_views(item.predicted_views) in message
     assert format_inr(item.allocation_inr) in message
-    assert f"{item.lower_views:,.0f}" in message
-    assert f"{item.upper_views:,.0f}" in message
+    assert format_views(item.lower_views) in message
+    assert format_views(item.upper_views) in message

@@ -2,8 +2,14 @@ import { useState } from 'react'
 import { ShieldAlert } from 'lucide-react'
 import { formatInr } from '../api'
 import type { CampaignOut } from '../types'
-import { REVIEW_DISCLOSURE, plainLanguage } from '../lib/copy'
+import { REVIEW_DISCLOSURE, flagSummary, plainLanguage } from '../lib/copy'
 import { asString } from '../lib/objectValues'
+import {
+  REVIEW_SCOPE_NOTE,
+  isPaymentHold,
+  reviewCounts,
+  reviewSummarySentence,
+} from '../lib/reviewFlags'
 import { Alert, Button, EmptyState, Panel, SectionHeading, StatusTag, TabList, TabPanel } from './ui'
 import { PerformancePanel } from './InsightsPerformance'
 import { TopicsPanel } from './InsightsTopics'
@@ -19,7 +25,14 @@ export function InsightsContent({
 }) {
   const revision = campaign.current_revision
   const auditor = campaign.agents.campaign_auditor
-  const heldItems = revision.items.filter((item) => item.conflict.active)
+  const review = reviewCounts(revision.items)
+  const heldItems = review.items.filter(isPaymentHold)
+  const flaggedCreators = review.items.map((item) => ({
+    creator_id: item.creator_id,
+    flags: item.auditor.flags,
+    conflict_active: item.conflict.active,
+    conflict_override_applied: item.conflict.override_applied,
+  }))
   const [tab, setTab] = useState<InsightsTabId>('performance')
 
   const tabs: Array<{ id: InsightsTabId; label: string; count?: number }> = [
@@ -28,30 +41,33 @@ export function InsightsContent({
     {
       id: 'review_flags',
       label: 'Review flags',
-      count: auditor.flagged_creators.length,
+      count: review.total,
     },
   ]
 
   return (
     <div className="cp-fade-in space-y-5">
-      {(heldItems.length > 0 || auditor.flagged_creators.length > 0) && (
-        <Alert tone="warning" title="Payment holds and review flags">
+      {review.total > 0 && (
+        <Alert tone="warning" title="Review flags">
           <div className="space-y-1 text-sm leading-5">
-            {heldItems.length > 0 && (
-              <p>
-                <strong>{heldItems.length}</strong> creator
-                {heldItems.length === 1 ? '' : 's'} on a payment hold — verify before paying:{' '}
-                {heldItems.map((item) => item.creator_id).join(', ')}.
-              </p>
-            )}
-            {auditor.flagged_creators.length > 0 && (
-              <p>
-                <strong>{auditor.flagged_creators.length}</strong> creator
-                {auditor.flagged_creators.length === 1 ? '' : 's'} flagged for human review:{' '}
-                {auditor.flagged_creators.map((item) => item.creator_id).join(', ')}.
-              </p>
-            )}
-            <p>{REVIEW_DISCLOSURE}</p>
+            <p className="font-medium">{reviewSummarySentence(review)}</p>
+            <p className="text-xs text-amber-900">{REVIEW_SCOPE_NOTE}</p>
+            <p className="text-xs text-amber-900">{REVIEW_DISCLOSURE}</p>
+            <details className="text-xs leading-5 text-amber-900">
+              <summary className="cursor-pointer font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700/50">
+                Show creator IDs
+              </summary>
+              <ul className="mt-1 space-y-0.5">
+                {heldItems.length > 0 && (
+                  <li>Payment holds: {heldItems.map((item) => item.creator_id).join(', ')}</li>
+                )}
+                {flaggedCreators.length > 0 && (
+                  <li>
+                    Review flags: {flaggedCreators.map((item) => item.creator_id).join(', ')}
+                  </li>
+                )}
+              </ul>
+            </details>
           </div>
         </Alert>
       )}
@@ -70,15 +86,15 @@ export function InsightsContent({
 
       {tab === 'review_flags' && (
         <TabPanel id="insights-panel-review_flags" labelledBy="insights-tab-review_flags">
-          <Panel className="p-5">
+          <Panel className="p-5 sm:p-6">
             <SectionHeading
               icon={<ShieldAlert className="h-4 w-4" aria-hidden="true" />}
               title="Review signals"
-              description="Unusual performance patterns are prompts for human review, never fraud accusations. A rising topic combined with a review flag places a payment hold."
+              description="Unusual patterns are prompts for human review, never fraud accusations."
               actions={
                 <div className="flex flex-wrap items-center gap-2">
-                  <StatusTag tone={auditor.flagged_creators.length > 0 ? 'warning' : 'neutral'}>
-                    {auditor.flagged_creators.length} flagged
+                  <StatusTag tone={review.total > 0 ? 'warning' : 'neutral'}>
+                    {review.total} flagged
                   </StatusTag>
                   <Button size="sm" variant="secondary" onClick={onOpenCreators}>
                     Open creators
@@ -86,11 +102,17 @@ export function InsightsContent({
                 </div>
               }
             />
-            <p className="mt-3 text-xs leading-5 text-slate-500">
-              {plainLanguage(asString(auditor.assessment_note))} {REVIEW_DISCLOSURE}
-            </p>
 
-            {auditor.flagged_creators.length === 0 ? (
+            <details className="mt-3 text-xs leading-5 text-slate-500">
+              <summary className="cursor-pointer font-medium text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700/50">
+                How review flags work
+              </summary>
+              <p className="mt-2">
+                {plainLanguage(asString(auditor.assessment_note))} {REVIEW_DISCLOSURE}
+              </p>
+            </details>
+
+            {review.total === 0 ? (
               <div className="mt-4">
                 <EmptyState
                   title="No review flags in this plan"
@@ -98,8 +120,8 @@ export function InsightsContent({
                 />
               </div>
             ) : (
-              <ul className="mt-4 divide-y divide-slate-100 rounded-md border border-slate-200 px-4">
-                {auditor.flagged_creators.map((item) => (
+              <ul className="mt-4 divide-y divide-slate-200 border-t border-slate-200">
+                {flaggedCreators.map((item) => (
                   <li key={item.creator_id} className="py-3.5">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-semibold text-slate-950">
@@ -117,9 +139,9 @@ export function InsightsContent({
                           : 'Human review'}
                       </StatusTag>
                     </div>
-                    <ul className="mt-2 list-disc space-y-1 pl-4 text-xs leading-5 text-amber-800">
+                    <ul className="mt-1.5 list-disc space-y-0.5 pl-4 text-xs leading-5 text-amber-800">
                       {item.flags.map((flag) => (
-                        <li key={flag}>{plainLanguage(flag)}</li>
+                        <li key={flag}>{flagSummary(flag)}</li>
                       ))}
                     </ul>
                   </li>
@@ -128,14 +150,11 @@ export function InsightsContent({
             )}
 
             {auditor.conflict_resolutions.length > 0 && (
-              <div className="mt-5 border-t border-slate-100 pt-4">
-                <h3 className="text-xs font-medium text-slate-500">Payment holds</h3>
-                <ul className="mt-2 space-y-2 text-sm text-slate-700">
+              <div className="mt-6 border-t border-slate-200 pt-5">
+                <h3 className="text-sm font-semibold text-slate-950">Payment holds</h3>
+                <ul className="mt-2 divide-y divide-slate-100">
                   {auditor.conflict_resolutions.map((conflict) => (
-                    <li
-                      key={String(conflict.creator_id)}
-                      className="rounded-md border border-amber-200 bg-amber-50 px-3.5 py-3 leading-5"
-                    >
+                    <li key={String(conflict.creator_id)} className="py-3 text-sm leading-5">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-medium text-slate-950">
                           {String(conflict.creator_id)}
@@ -145,7 +164,7 @@ export function InsightsContent({
                             ? 'Override applied · eligible'
                             : 'Held pending review'}
                         </StatusTag>
-                        <span className="text-xs text-amber-900">
+                        <span className="text-xs tabular-nums text-amber-900">
                           {conflict.override_applied ? 'Original hold cap ' : 'Current hold '}
                           SIMULATED{' '}
                           {formatInr(

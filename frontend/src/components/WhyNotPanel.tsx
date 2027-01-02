@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { GitCompareArrows } from 'lucide-react'
-import { formatInr, formatViews } from '../api'
+import { formatInr, formatNumber, formatViews } from '../api'
 import type { WhyNotItem } from '../types'
 import { plainLanguage, selectionStatusLabel } from '../lib/copy'
 import { EmptyState, Panel, SectionHeading, StatusTag, inputClass } from './ui'
@@ -27,7 +27,7 @@ export function WhyNotPanel({
         <div className="mt-3">
           <EmptyState
             title="No ranked alternatives listed"
-            description={`This revision considered ${poolSize} creators and selected ${selectedCount}. Others may be filtered out by campaign relevance or constraints, so they are not ranked as alternatives here.`}
+            description={`This revision considered ${formatNumber(poolSize, 0)} creators and selected ${formatNumber(selectedCount, 0)}. Others may be filtered out by campaign relevance or constraints, so they are not ranked as alternatives here.`}
           />
         </div>
       </Panel>
@@ -66,9 +66,9 @@ export function WhyNotPanel({
                   key={item.creator_id}
                   type="button"
                   onClick={() => setSelectedId(item.creator_id)}
-                  className={`flex w-full items-center justify-between gap-2 rounded px-2.5 py-2 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/50 ${
+                  className={`flex w-full items-center justify-between gap-2 rounded px-2.5 py-2 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700/50 ${
                     isActive
-                      ? 'bg-indigo-50 font-medium text-indigo-900'
+                      ? 'bg-teal-50 font-medium text-teal-800'
                       : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
                   }`}
                 >
@@ -83,7 +83,7 @@ export function WhyNotPanel({
         </div>
 
         {active && (
-          <div className="rounded-md border border-slate-200 bg-slate-50 p-4 text-sm">
+          <div className="border-t border-slate-200 pt-4 text-sm">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-semibold text-slate-950">{active.creator_id}</span>
               <StatusTag tone={active.conflict_verify ? 'warning' : 'neutral'}>

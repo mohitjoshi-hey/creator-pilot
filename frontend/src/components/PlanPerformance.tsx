@@ -8,7 +8,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
-import { formatInr, formatViews } from '../api'
+import { formatInr, formatViews, formatViewsCompact } from '../api'
 import type { CreatorPlanItem } from '../types'
 import { estimateTitle } from '../lib/copy'
 import { EmptyState, StatusTag } from './ui'
@@ -20,12 +20,6 @@ interface ChartDatum {
   upper: number
   error: [number, number]
   allocation: number
-}
-
-function compactViews(value: number): string {
-  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`
-  if (value >= 1_000) return `${(value / 1_000).toFixed(0)}k`
-  return String(Math.round(value))
 }
 
 function ChartTooltip({
@@ -93,13 +87,13 @@ export function EstimatedViewsChart({
   }
 
   const selectedCount = items.filter((item) => item.selected).length
-  const height = Math.max(220, data.length * 30 + 48)
+  const height = Math.max(240, data.length * 36 + 64)
 
   return (
     <div>
       <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2 w-3 rounded-sm bg-indigo-600" aria-hidden="true" />
+          <span className="h-2 w-3 rounded-sm bg-teal-700" aria-hidden="true" />
           {estimateTitle(predictorMode, predictionLabel)}
         </span>
         <span className="inline-flex items-center gap-1.5">
@@ -114,35 +108,36 @@ export function EstimatedViewsChart({
           <BarChart
             data={data}
             layout="vertical"
-            margin={{ top: 4, right: 20, bottom: 22, left: 4 }}
-            barCategoryGap={8}
+            margin={{ top: 4, right: 28, bottom: 28, left: 4 }}
+            barCategoryGap={10}
             accessibilityLayer
           >
             <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" horizontal={false} />
             <XAxis
               type="number"
-              tick={{ fontSize: 11, fill: '#64748b' }}
-              tickFormatter={compactViews}
+              tick={{ fontSize: 12, fill: '#64748b' }}
+              tickFormatter={formatViewsCompact}
               axisLine={false}
               tickLine={false}
               label={{
-                value: 'Estimated views (APPROXIMATE DAY-7 PROXY)',
+                value: 'Estimated views · approximate day-7 proxy',
                 position: 'insideBottom',
-                offset: -14,
+                offset: -18,
                 fill: '#64748b',
-                fontSize: 10,
+                fontSize: 11,
               }}
             />
             <YAxis
               type="category"
               dataKey="creator_id"
-              width={64}
-              tick={{ fontSize: 11, fill: '#334155' }}
+              width={72}
+              interval={0}
+              tick={{ fontSize: 12, fill: '#334155' }}
               axisLine={false}
               tickLine={false}
             />
             <Tooltip content={<ChartTooltip />} cursor={{ fill: '#f1f5f9' }} />
-            <Bar dataKey="predicted" name="Estimated views" fill="#4f46e5" radius={[0, 3, 3, 0]}>
+            <Bar dataKey="predicted" name="Estimated views" fill="#0f766e" radius={[0, 3, 3, 0]}>
               <ErrorBar dataKey="error" direction="x" width={4} stroke="#475569" />
             </Bar>
           </BarChart>

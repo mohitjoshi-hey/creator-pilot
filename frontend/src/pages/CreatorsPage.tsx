@@ -33,7 +33,7 @@ export function CreatorsPage({
     <div className="cp-fade-in">
       <PageHeader
         title="Creators"
-        description="Review recommended creators, resolve review flags and search other creators."
+        description="Review picked creators, resolve flags and search the wider pool."
         actions={<ChangePlanLink onNavigate={onNavigate} />}
       />
       {notice && (
@@ -43,7 +43,7 @@ export function CreatorsPage({
             <button
               type="button"
               onClick={onDismissNotice}
-              className="text-xs font-medium text-emerald-800 underline hover:text-emerald-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/50"
+              className="text-xs font-medium text-emerald-800 underline hover:text-emerald-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700/50"
             >
               Dismiss
             </button>

@@ -1,4 +1,5 @@
 import { AlertTriangle, BookOpen, ShieldCheck } from 'lucide-react'
+import { formatNumber } from '../api'
 import type { CampaignOut, HealthOut } from '../types'
 import type { RouteId } from '../lib/router'
 import {
@@ -94,8 +95,9 @@ export function MethodologyPage({
                 <div>
                   <dt className="text-xs text-slate-500">Current shortlist</dt>
                   <dd className="mt-0.5 text-xs leading-5 text-slate-600">
-                    {revision.pool_size} creators considered · {revision.relevant_candidates}{' '}
-                    relevant · {revision.eligible_candidates} eligible
+                    {formatNumber(revision.pool_size, 0)} creators considered ·{' '}
+                    {formatNumber(revision.relevant_candidates, 0)} relevant ·{' '}
+                    {formatNumber(revision.eligible_candidates, 0)} eligible
                   </dd>
                 </div>
               )}

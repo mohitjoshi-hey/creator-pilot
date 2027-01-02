@@ -10,6 +10,7 @@ from typing import Any
 import numpy as np
 
 from app.core.config import AS_OF_DATE, TREND_SNAPSHOT_PATH
+from app.core.formatting import format_number, format_views
 from app.schemas.campaign import TimingAssessmentOut, TrendOut
 from app.services.trend_forecast import (
     HORIZON_DAYS,
@@ -61,9 +62,10 @@ def _load_forecasts() -> list[dict[str, Any]]:
                 )
             else:
                 note = (
-                    f"Not enough data: median daily pageviews {median_daily:,.1f} through "
-                    f"{as_of} is below {MIN_TOPIC_MEDIAN_DAILY_VIEWS:.0f}; trend treated as "
-                    "neutral (weight 1.0, no warning or conflict)."
+                    "Not enough data: median daily pageviews "
+                    f"{format_number(median_daily, 1)} through {as_of} is below "
+                    f"{MIN_TOPIC_MEDIAN_DAILY_VIEWS:.0f}; trend treated as neutral "
+                    "(weight 1.0, no warning or conflict)."
                 )
             results.append(
                 {
@@ -97,7 +99,8 @@ def _load_forecasts() -> list[dict[str, Any]]:
             growth = ((forecast_mean / max(last_mean, 1e-9)) - 1.0) * 100.0
             forecast_note = (
                 f"Statsmodels ExponentialSmoothing on log1p daily pageviews; "
-                f"14-day forecast mean {forecast_mean:,.0f} vs last-14-day mean {last_mean:,.0f}."
+                f"14-day forecast mean {format_views(forecast_mean)} vs last-14-day mean "
+                f"{format_views(last_mean)}."
             )
             forecast_available = True
         except Exception:
@@ -543,12 +546,12 @@ def assess_go_live_timing(
     peak_date = first_forecast_date + timedelta(days=peak_index)
     path_evidence = (
         f"Daily forecast path from {first_forecast_date.isoformat()} "
-        f"({path_values[0]:,.1f}) to go-live {go_live_date.isoformat()} "
-        f"({end_value:,.1f}): {path_change_pct:+.1f}%."
+        f"({format_number(path_values[0], 1)}) to go-live {go_live_date.isoformat()} "
+        f"({format_number(end_value, 1)}): {path_change_pct:+.1f}%."
     )
     if peak_index < len(path_values) - 1 and fade_from_peak_pct > 0.05:
         path_evidence += (
-            f" Peak on the path: {peak_date.isoformat()} at {peak_value:,.1f}; "
+            f" Peak on the path: {peak_date.isoformat()} at {format_number(peak_value, 1)}; "
             f"go-live value is {fade_from_peak_pct:.1f}% below that peak."
         )
 

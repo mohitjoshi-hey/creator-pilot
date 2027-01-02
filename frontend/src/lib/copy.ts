@@ -1,3 +1,5 @@
+import type { CreatorPlanItem } from '../types'
+
 export const ESTIMATE_DISCLOSURE =
   'View estimates are approximate and use an approximate day-7 proxy, not verified day-7 views.'
 
@@ -30,6 +32,72 @@ export function estimateMethodNote(predictorMode: string, predictionLabel: strin
   return isDummyPrediction(predictorMode, predictionLabel)
     ? 'Placeholder values are shown because the trained model is unavailable.'
     : 'Approximate day-7 proxy, not verified day-7 views.'
+}
+
+export function firstSentence(text: string): string {
+  const trimmed = text.trim()
+  const match = trimmed.match(/^.*?[.!?](?=\s|$)/)
+  return match ? match[0].trim() : trimmed
+}
+
+export function flagSummary(flag: string): string {
+  const trimmed = plainLanguage(flag).trim()
+  const jumped = trimmed.match(/Views jumped ([\d.,]+)x in a day/i)
+  if (jumped) {
+    return `Views jumped ${jumped[1]}x in a day`
+  }
+  const grew = trimmed.match(/Views grew ([\d.,]+)x over six days/i)
+  if (grew) {
+    return `Views grew ${grew[1]}x over six days`
+  }
+  const trajectory = trimmed.match(
+    /Unusual view-count trajectory.*?max day-over-day jump ([\d.,]+)x/i,
+  )
+  if (trajectory) {
+    return `Views jumped ${trajectory[1]}x in a day`
+  }
+  const incompletePlain = trimmed.match(/Daily view data is incomplete \(([^)]+)\)/i)
+  if (incompletePlain) {
+    return `Daily view data is incomplete (${incompletePlain[1]})`
+  }
+  const incompleteLegacy = trimmed.match(/Incomplete daily observation window \(([^)]+)\)/i)
+  if (incompleteLegacy) {
+    return `Daily view data is incomplete (${incompleteLegacy[1]} present)`
+  }
+  return firstSentence(trimmed).replace(/\.$/, '')
+}
+
+export function sentences(text: string): string[] {
+  return text
+    .trim()
+    .split(/(?<=[.!?])\s+/)
+    .map((part) => part.trim())
+    .filter(Boolean)
+}
+
+export function creatorFlag(
+  item: Pick<CreatorPlanItem, 'conflict' | 'auditor' | 'rising_creator'>,
+): { text: string; tone: 'warning' | 'accent' } | null {
+  if (item.conflict.active && !item.conflict.override_applied) {
+    return { text: 'Verify before paying · payment hold', tone: 'warning' }
+  }
+  if (item.auditor.flags.length > 0) {
+    const summary = flagSummary(item.auditor.flags[0])
+    return {
+      text:
+        item.auditor.flags.length > 1
+          ? `${summary} (+${item.auditor.flags.length - 1} more)`
+          : summary,
+      tone: 'warning',
+    }
+  }
+  if (item.rising_creator.flagged) {
+    return { text: 'Emerging creator · review', tone: 'accent' }
+  }
+  if (item.conflict.active) {
+    return { text: 'Review override recorded', tone: 'accent' }
+  }
+  return null
 }
 
 export function plainLanguage(text: string): string {

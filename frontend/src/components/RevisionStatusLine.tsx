@@ -1,5 +1,5 @@
 import type { CampaignOut } from '../types'
-import { StatusTag } from './ui'
+import { PlanLabels, StatusTag } from './ui'
 
 export function RevisionStatusLine({
   campaign,
@@ -12,22 +12,22 @@ export function RevisionStatusLine({
   const approved = campaign.status === 'approved'
 
   return (
-    <div className="mb-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-5 text-slate-600">
+    <div className="mb-5 flex flex-wrap items-center gap-x-2.5 gap-y-2 text-xs leading-5 text-slate-600">
       <span className="font-medium text-slate-800">Revision v{revision.version}</span>
       <StatusTag tone={approved ? 'success' : 'neutral'}>
         {approved ? 'Approved' : 'Draft'}
       </StatusTag>
-      <span className="font-medium text-slate-700">SIMULATED prices</span>
-      <span aria-hidden="true">·</span>
-      <span className="font-medium text-slate-700">APPROXIMATE DAY-7 PROXY</span>
-      <span aria-hidden="true">·</span>
+      <PlanLabels
+        predictorMode={campaign.predictor_mode}
+        predictionLabel={revision.prediction_label}
+      />
       <a
         href="/overview"
         onClick={(event) => {
           event.preventDefault()
           onOpenOverview()
         }}
-        className="font-medium text-indigo-600 hover:text-indigo-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/50"
+        className="font-medium text-teal-700 hover:text-teal-800 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700/50"
       >
         {approved ? 'View approved plan in Overview' : 'Review or approve in Overview'}
       </a>
