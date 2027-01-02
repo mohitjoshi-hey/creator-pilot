@@ -17,7 +17,7 @@ export function ChangePlanLink({
         event.preventDefault()
         onNavigate('planner')
       }}
-      className={`text-xs font-medium text-indigo-600 hover:text-indigo-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/50 ${className}`}
+      className={`text-xs font-medium text-teal-700 hover:text-teal-800 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700/50 ${className}`}
     >
       Change plan
     </a>

@@ -78,14 +78,9 @@ export async function approveCampaign(campaignId: string): Promise<{
   return response.data
 }
 
-export function formatInr(value: number): string {
-  return new Intl.NumberFormat('en-IN', {
-    style: 'currency',
-    currency: 'INR',
-    maximumFractionDigits: 0,
-  }).format(value)
-}
-
-export function formatViews(value: number): string {
-  return new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 }).format(value)
-}
+export {
+  formatInr,
+  formatNumber,
+  formatViews,
+  formatViewsCompact,
+} from './lib/format'

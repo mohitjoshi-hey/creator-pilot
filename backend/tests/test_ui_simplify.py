@@ -2,7 +2,13 @@ import logging
 from pathlib import Path
 
 from app.agents import campaign_auditor
-from app.core.formatting import example_allowances, examples_phrase, format_inr
+from app.core.formatting import (
+    example_allowances,
+    examples_phrase,
+    format_inr,
+    format_number,
+    format_views,
+)
 from app.services import predictor
 from app.services.campaign_service import CampaignService
 from app.services.catalog import list_creators
@@ -20,6 +26,9 @@ def test_indian_currency_grouping_for_all_plan_amounts():
     assert format_inr(99_999) == "₹99,999"
     assert format_inr(1_250_000) == "₹12,50,000"
     assert format_inr(-200_000) == "−₹2,00,000"
+    assert format_views(11_717_944) == "1,17,17,944"
+    assert format_views(425_613.8) == "4,25,614"
+    assert format_number(12_345_678.9, 1) == "1,23,45,678.9"
 
     service = CampaignService(predictor=DummyPredictor())
     campaign = service.create_campaign(AI_APP_SENTENCE)
@@ -27,6 +36,30 @@ def test_indian_currency_grouping_for_all_plan_amounts():
     message = refined.assistant_response.message
     assert "₹6,00,000" in message
     assert "₹600,000" not in message
+
+
+def test_audit_flags_use_plain_headlines_with_indian_grouping():
+    audit = campaign_auditor.audit_creator(
+        {
+            "id": "CP-TEST",
+            "category_name": "Education",
+            "tags": ["education"],
+            "audit_metrics": {
+                "median_growth_ratio_d0_to_d6": 100.0,
+                "max_day_over_day_jump": 3_534.0,
+                "median_day_completeness_0_to_6": 0.69,
+                "test_window_videos": 1,
+            },
+        },
+        ["education"],
+    )
+    assert audit.flags[0] == (
+        "Views jumped 3,534x in a day. Flagged for human review; not an accusation."
+    )
+    assert audit.flags[1] == (
+        "Daily view data is incomplete (69% of days 0-6 present). "
+        "Flagged for human review; not an accusation."
+    )
 
 
 def test_omitted_item_counts_always_pair_with_examples():
@@ -105,7 +138,6 @@ def test_no_topic_brief_still_plans_and_asks_one_question_that_updates_plan():
     assert campaign.follow_up_question.count("?") == 1
     assert "topic" in campaign.follow_up_question.lower()
     assert "no campaign topic matched" in campaign.follow_up_question.lower()
-
     clarified = service.refine_campaign(campaign.campaign_id, "education and technology")
     assert clarified.current_revision.version == 2
     assert clarified.parsed.campaign_topics == ["study", "tech"]
@@ -113,6 +145,14 @@ def test_no_topic_brief_still_plans_and_asks_one_question_that_updates_plan():
     assert clarified.follow_up_question is None
     assert clarified.assistant_response.route == "change_plan"
     assert clarified.assistant_response.changed
+
+
+def test_initial_given_up_summary_points_to_campaign_history():
+    service = CampaignService(predictor=DummyPredictor())
+    campaign = service.create_campaign(AI_APP_SENTENCE)
+    summary = campaign.current_revision.explanations.what_was_given_up.summary
+    assert "top alternatives are in Campaign History" in summary
+    assert "listed below" not in summary
 
 
 def test_create_and_change_steps_are_timed(caplog):

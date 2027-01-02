@@ -8,8 +8,8 @@ const page =
 
 test('methodology page includes the negative single-campaign result and 500-pool win rates', () => {
   for (const expected of [
-    '11,717,944',
-    '70,485,469',
+    '1,17,17,944',
+    '7,04,85,469',
     '11 creators',
     '6 creators',
     '55.8%',
@@ -18,8 +18,8 @@ test('methodology page includes the negative single-campaign result and 500-pool
     '0.236',
     '20.6%',
     '0.206',
-    '1,850,178',
-    '1,625,308',
+    '18,50,178',
+    '16,25,308',
     '369 wins / 131 losses / 0 ties',
     'Negative result',
   ]) {

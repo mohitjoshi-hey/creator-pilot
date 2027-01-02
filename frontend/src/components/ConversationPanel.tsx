@@ -1,6 +1,7 @@
 import { ArrowRight, RefreshCw, SlidersHorizontal } from 'lucide-react'
-import { formatInr } from '../api'
+import { formatInr, formatViews } from '../api'
 import type { CampaignOut } from '../types'
+import { plainLanguage } from '../lib/copy'
 import { AssistantReply } from './AssistantReply'
 import { Alert, Button, Panel, inputClass } from './ui'
 
@@ -24,25 +25,30 @@ export function ConversationPanel({
   const topCreator = revision.items
     .filter((item) => item.selected)
     .slice()
-    .sort(
-      (a, b) =>
-        b.predicted_views - a.predicted_views || b.allocation_inr - a.allocation_inr,
-    )[0]
-  const hasReply = Boolean(campaign.assistant_response || campaign.follow_up_question)
+    .sort((a, b) => b.predicted_views - a.predicted_views || b.allocation_inr - a.allocation_inr)[0]
+  const response = campaign.assistant_response
+  const hasReply = Boolean(response || campaign.follow_up_question)
 
   return (
-    <Panel className="mb-5 p-5">
+    <Panel className="mb-5 p-5 sm:p-6">
       <div>
         <h2 className="text-base font-semibold tracking-[-0.01em] text-slate-950">
           Change this plan
         </h2>
         <p className="mt-1 text-sm leading-5 text-slate-500">
-          Change the budget or constraints, or ask a question about the current plan.
+          Ask a question or tell me what to change.
         </p>
       </div>
 
       {hasReply && (
-        <div className="mt-4">
+        <div className="mt-5 space-y-4 border-t border-slate-200 pt-5">
+          {response?.question && (
+            <div className="flex justify-end">
+              <div className="max-w-[88%] rounded-2xl rounded-br-sm bg-slate-100 px-4 py-2.5 text-sm leading-5 text-slate-800">
+                {plainLanguage(response.question)}
+              </div>
+            </div>
+          )}
           <AssistantReply
             response={campaign.assistant_response}
             followUp={campaign.follow_up_question}
@@ -61,7 +67,7 @@ export function ConversationPanel({
           event.preventDefault()
           if (canRefine) onRefine(refinement)
         }}
-        className="mt-4"
+        className="mt-5 border-t border-slate-200 pt-5"
       >
         <label htmlFor="refinement-sentence" className="sr-only">
           Change this plan or ask a question
@@ -94,14 +100,14 @@ export function ConversationPanel({
             Send
           </Button>
         </div>
-        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        <div className="mt-3 flex flex-wrap items-center gap-1.5">
           {topCreator && (
             <Button
               size="sm"
               variant="secondary"
               disabled={loading}
-              aria-label={`Why this creator? ${topCreator.creator_id}: ${formatInr(topCreator.allocation_inr)} SIMULATED allocation, about ${Math.round(topCreator.predicted_views).toLocaleString('en-IN')} estimated views`}
-              title={`${topCreator.creator_id}: ${formatInr(topCreator.allocation_inr)} SIMULATED allocation, about ${Math.round(topCreator.predicted_views).toLocaleString('en-IN')} estimated views`}
+              aria-label={`Why this creator? ${topCreator.creator_id}: ${formatInr(topCreator.allocation_inr)} SIMULATED allocation, about ${formatViews(topCreator.predicted_views)} estimated views`}
+              title={`${topCreator.creator_id}: ${formatInr(topCreator.allocation_inr)} SIMULATED allocation, about ${formatViews(topCreator.predicted_views)} estimated views`}
               onClick={() => onRefine(`Why this creator? ${topCreator.creator_id}`)}
             >
               Why this creator? {topCreator.creator_id}

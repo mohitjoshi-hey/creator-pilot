@@ -49,6 +49,45 @@ test('the planner keeps the brief-only view without a plan and hides the brief f
   assert.doesNotMatch(planner, /What I understood[\s\S]*What I understood/)
 })
 
+test('New campaign mode hides the current plan and starts with an empty brief until cancel or success', () => {
+  const planner = source('src/pages/PlannerPage.tsx')
+  const start = planner.indexOf('if (showBriefForm) {')
+  const end = planner.indexOf('\n  return (', start)
+  assert.ok(start >= 0 && end > start)
+  const briefOnly = planner.slice(start, end)
+  assert.match(briefOnly, /Replace current plan/)
+  assert.match(briefOnly, /Cancel/)
+  assert.match(briefOnly, /<BriefForm[\s\S]*?hasCampaign/)
+  assert.doesNotMatch(briefOnly, /Current plan ·/)
+  assert.doesNotMatch(briefOnly, /What I understood/)
+  assert.doesNotMatch(briefOnly, /<ConversationPanel/)
+  assert.doesNotMatch(briefOnly, /<AssumptionsPanel/)
+  assert.match(planner, /function openBriefForm\(\)[\s\S]*?onSentenceChange\(''\)/)
+  assert.match(planner, /function cancelBriefForm\(\)[\s\S]*?setShowBriefForm\(false\)/)
+  const app = source('src/App.tsx')
+  assert.match(app, /key=\{campaign\?\.campaign_id \?\? 'new-campaign'\}/)
+  assert.match(app, /const \[sentence, setSentence\] = useState\(''\)/)
+  const form = source('src/components/PlannerWorkspace.tsx')
+  assert.match(form, /placeholder=/)
+  assert.match(form, /Try a brief:/)
+  assert.match(form, /EXAMPLE_PROMPTS/)
+})
+
+test('server status retries health checks every 5 seconds until connected and clears the timer', () => {
+  const app = source('src/App.tsx')
+  assert.match(app, /HEALTH_RETRY_MS = 5_000/)
+  assert.match(app, /window\.setTimeout\(pollHealth, HEALTH_RETRY_MS\)/)
+  assert.match(app, /window\.clearTimeout\(timer\)/)
+  const shell = source('src/components/AppShell.tsx')
+  assert.match(shell, /Starting server\.\.\./)
+  assert.match(shell, /Connected/)
+})
+
+test('overview points to Campaign History for the alternatives left out', () => {
+  const summary = source('src/components/RecommendationSummary.tsx')
+  assert.match(summary, /Full trade-offs in Campaign History/)
+})
+
 test('other pages show a single Change plan link and keep plan actions available', () => {
   for (const page of [
     'src/pages/OverviewPage.tsx',

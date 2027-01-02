@@ -1,5 +1,5 @@
 import { CheckCircle2, Clock3, GitCompareArrows, History } from 'lucide-react'
-import { formatInr, formatViews } from '../api'
+import { formatInr, formatNumber, formatViews } from '../api'
 import type { CampaignOut, RevisionSummary } from '../types'
 import { plainLanguage } from '../lib/copy'
 import { EmptyState, Panel, SectionHeading, StatusTag } from './ui'
@@ -16,7 +16,7 @@ function signedViews(value: number): string {
 
 function deltaClass(value: number): string {
   if (value > 0) return 'text-emerald-700'
-  if (value < 0) return 'text-rose-700'
+  if (value < 0) return 'text-slate-600'
   return 'text-slate-500'
 }
 
@@ -50,8 +50,8 @@ function RevisionDiff({
     },
     {
       label: 'Creators selected',
-      before: String(previous.selected_creator_ids.length),
-      after: String(current.selected_creator_ids.length),
+      before: formatNumber(previous.selected_creator_ids.length, 0),
+      after: formatNumber(current.selected_creator_ids.length, 0),
       delta: `${creatorDelta >= 0 ? '+' : '−'}${Math.abs(creatorDelta)}`,
       deltaValue: creatorDelta,
     },
@@ -65,10 +65,10 @@ function RevisionDiff({
   ]
 
   return (
-    <div className="overflow-x-auto rounded-md border border-slate-200">
+    <div className="overflow-x-auto border-t border-slate-200">
       <table className="w-full min-w-[520px] border-collapse text-left text-sm">
         <thead>
-          <tr className="border-b border-slate-200 bg-slate-50">
+          <tr className="border-b border-slate-200">
             <th className="px-4 py-2.5 text-xs font-medium text-slate-500">Metric</th>
             <th className="px-4 py-2.5 text-xs font-medium text-slate-500">
               v{previous.version}
@@ -114,9 +114,7 @@ function RevisionCreatorList({
   }
   return (
     <>
-      <ul
-        className={`mt-2.5 divide-y divide-slate-100 overflow-hidden rounded-md border border-slate-200 ${toneClass}`}
-      >
+      <ul className={`mt-2.5 divide-y divide-slate-100 border-t border-slate-200 ${toneClass}`}>
         {items.map((item) => (
           <li
             key={String(item.creator_id)}
@@ -169,7 +167,7 @@ export function HistoryTab({ campaign }: { campaign: CampaignOut }) {
             <>
               Revision v{revision.version} is approved
               {revision.approved_at
-                ? ` (${new Date(revision.approved_at).toLocaleString()})`
+                ? ` (${new Date(revision.approved_at).toLocaleString('en-IN')})`
                 : ''}
               . Approval applies to this revision; earlier history is preserved.
             </>
@@ -203,7 +201,7 @@ export function HistoryTab({ campaign }: { campaign: CampaignOut }) {
                 total={givenUp.dropped_count}
                 emptyText="No creators were dropped."
                 noun="dropped"
-                toneClass="bg-rose-50/30"
+                toneClass="bg-slate-50/40"
               />
             </div>
             <div>
@@ -244,7 +242,7 @@ export function HistoryTab({ campaign }: { campaign: CampaignOut }) {
           <div className="mt-4">
             <EmptyState
               title="No opportunity-cost alternatives listed"
-              description={`This revision considered ${revision.pool_size} creators and selected ${revision.selected_creator_ids.length}. Others may be filtered out by campaign relevance or constraints rather than ranked as alternatives.`}
+              description={`This revision considered ${formatNumber(revision.pool_size, 0)} creators and selected ${formatNumber(revision.selected_creator_ids.length, 0)}. Others may be filtered out by campaign relevance or constraints rather than ranked as alternatives.`}
             />
           </div>
         ) : (
@@ -306,13 +304,13 @@ export function HistoryTab({ campaign }: { campaign: CampaignOut }) {
                   <tr
                     key={item.revision_id}
                     className={`border-b border-slate-100 align-top last:border-b-0 ${
-                      isCurrent ? 'bg-indigo-50/40' : 'hover:bg-slate-50/60'
+                      isCurrent ? 'bg-teal-50/40' : 'hover:bg-slate-50/60'
                     }`}
                   >
                     <td className="px-5 py-3 font-semibold text-slate-950">
                       v{item.version}
                       {isCurrent && (
-                        <span className="ml-2 rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-indigo-700">
+                        <span className="ml-2 rounded bg-teal-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-teal-800">
                           current
                         </span>
                       )}
@@ -324,7 +322,7 @@ export function HistoryTab({ campaign }: { campaign: CampaignOut }) {
                       {formatInr(item.allocated_inr)}
                     </td>
                     <td className="px-4 py-3 tabular-nums text-slate-700">
-                      {item.selected_creator_ids.length}
+                      {formatNumber(item.selected_creator_ids.length, 0)}
                     </td>
                     <td className="px-4 py-3 tabular-nums text-slate-700">
                       {formatViews(item.predicted_total_views)}

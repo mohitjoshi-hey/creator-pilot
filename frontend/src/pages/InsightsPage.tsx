@@ -17,7 +17,7 @@ export function InsightsPage({
     <div className="cp-fade-in">
       <PageHeader
         title="Campaign Insights"
-        description="Expected performance, emerging topic interest and review signals behind the plan."
+        description="Performance, topic signals and review flags behind the plan."
         actions={
           <>
             <ChangePlanLink onNavigate={onNavigate} />

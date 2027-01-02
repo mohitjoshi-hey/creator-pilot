@@ -6,7 +6,7 @@ import math
 import re
 from typing import Any
 
-from app.core.formatting import example_allowances, examples_phrase, format_inr
+from app.core.formatting import example_allowances, examples_phrase, format_inr, format_views
 from app.schemas.campaign import CampaignBrief, CreatorPlanItem, PlanRevision
 
 CREATOR_ID_RE = re.compile(r"\bCP-\d{3,5}\b", re.I)
@@ -168,9 +168,9 @@ def _fallback_item_answer(
     if item.selected and not asks_not:
         text = (
             f"{item.creator_id} is selected in revision v{revision.version}. "
-            f"The model predicts {item.predicted_views:,.0f} views as an "
-            f"{item.prediction.target_label} (80% interval {item.lower_views:,.0f}–"
-            f"{item.upper_views:,.0f}) for a {item.pricing_label} allocation of "
+            f"The model predicts {format_views(item.predicted_views)} views as an "
+            f"{item.prediction.target_label} (80% interval {format_views(item.lower_views)}–"
+            f"{format_views(item.upper_views)}) for a {item.pricing_label} allocation of "
             f"{format_inr(item.allocation_inr)}. {item.status_reason} "
             f"Brand relevance is {item.auditor.brand_relevance:.2f}."
         )
@@ -195,9 +195,9 @@ def _fallback_item_answer(
     reason = why_not.reason if why_not else item.status_reason
     text = (
         f"{item.creator_id} is not selected in revision v{revision.version}. {reason} "
-        f"Its predicted outcome is {item.predicted_views:,.0f} views "
-        f"({item.prediction.target_label}; 80% interval {item.lower_views:,.0f}–"
-        f"{item.upper_views:,.0f}) at a {item.pricing_label} price of "
+        f"Its predicted outcome is {format_views(item.predicted_views)} views "
+        f"({item.prediction.target_label}; 80% interval {format_views(item.lower_views)}–"
+        f"{format_views(item.upper_views)}) at a {item.pricing_label} price of "
         f"{format_inr(item.simulated_price_inr)}."
     )
     if why_not and why_not.substitution:
@@ -336,15 +336,15 @@ def build_question_answer(
         f"Revision v{revision.version} selects {len(selected_items)} creators with "
         f"{format_inr(revision.allocated_inr)} {revision.pricing_label} allocation against a "
         f"{format_inr(revision.budget_inr)} budget. Predicted reach is "
-        f"{revision.predicted_total_views:,.0f} views "
-        f"(plain sum of per-creator 80% bounds {revision.lower_total_views:,.0f}–"
-        f"{revision.upper_total_views:,.0f}, not a joint 80% plan interval; "
+        f"{format_views(revision.predicted_total_views)} views "
+        f"(plain sum of per-creator 80% bounds {format_views(revision.lower_total_views)}–"
+        f"{format_views(revision.upper_total_views)}, not a joint 80% plan interval; "
         f"{target_label})."
     )
     if top is not None:
         fallback += (
             f" The largest selected creator by predicted reach is {top.creator_id}: "
-            f"{top.predicted_views:,.0f} views at {format_inr(top.allocation_inr)} "
+            f"{format_views(top.predicted_views)} views at {format_inr(top.allocation_inr)} "
             f"{top.pricing_label} allocation."
         )
     return context, fallback, target_id
@@ -417,10 +417,11 @@ def build_change_context(
     parts.append(
         f"Revision v{current.version} selects {len(current.selected_creator_ids)} creators "
         f"with {format_inr(current.allocated_inr)} {current.pricing_label} allocation against a "
-        f"{format_inr(current.budget_inr)} budget, predicting {current.predicted_total_views:,.0f} "
+        f"{format_inr(current.budget_inr)} budget, predicting "
+        f"{format_views(current.predicted_total_views)} "
         f"views on an {context['revision']['target_label'] or 'APPROXIMATE DAY-7 PROXY'} "
-        f"(plain sum of per-creator 80% bounds {current.lower_total_views:,.0f}–"
-        f"{current.upper_total_views:,.0f}; not a joint 80% plan interval)."
+        f"(plain sum of per-creator 80% bounds {format_views(current.lower_total_views)}–"
+        f"{format_views(current.upper_total_views)}; not a joint 80% plan interval)."
     )
     return context, " ".join(parts)
 
@@ -457,9 +458,9 @@ def build_hypothetical_context(
         f"{len(hypothetical.selected_creator_ids)} creators with a "
         f"{format_inr(hypothetical.allocated_inr)} {hypothetical.pricing_label} allocation and "
         "predict "
-        f"{hypothetical.predicted_total_views:,.0f} views (plain sum of per-creator 80% "
-        f"bounds {hypothetical.lower_total_views:,.0f}–"
-        f"{hypothetical.upper_total_views:,.0f}, not a joint 80% plan interval; "
+        f"{format_views(hypothetical.predicted_total_views)} views (plain sum of per-creator 80% "
+        f"bounds {format_views(hypothetical.lower_total_views)}–"
+        f"{format_views(hypothetical.upper_total_views)}, not a joint 80% plan interval; "
         "approximate day-7 proxy). "
     )
     if given_up.dropped_count:
@@ -597,9 +598,11 @@ def build_approval_context(
             f"Revision v{revision.version} is ready for approval: "
             f"{len(revision.selected_creator_ids)} selected creators, "
             f"{format_inr(revision.allocated_inr)} {revision.pricing_label} allocation against a "
-            f"{format_inr(revision.budget_inr)} budget, and {revision.predicted_total_views:,.0f} "
+            f"{format_inr(revision.budget_inr)} budget, and "
+            f"{format_views(revision.predicted_total_views)} "
             f"predicted views (plain sum of per-creator 80% bounds "
-            f"{revision.lower_total_views:,.0f}–{revision.upper_total_views:,.0f}, not a joint "
+            f"{format_views(revision.lower_total_views)}–"
+            f"{format_views(revision.upper_total_views)}, not a joint "
             f"80% plan interval; approximate day-7 proxy). Chat messages cannot approve this "
             "plan; click the Approve plan button to confirm this revision."
         )

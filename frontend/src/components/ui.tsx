@@ -4,15 +4,36 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react'
+import { estimateTitle } from '../lib/copy'
 
 export type Tone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger'
 
 const toneClasses: Record<Tone, string> = {
   neutral: 'border-slate-200 bg-slate-50 text-slate-600',
-  accent: 'border-indigo-200 bg-indigo-50 text-indigo-700',
+  accent: 'border-teal-200 bg-teal-50 text-teal-800',
   success: 'border-emerald-200 bg-emerald-50 text-emerald-700',
   warning: 'border-amber-200 bg-amber-50 text-amber-800',
   danger: 'border-rose-200 bg-rose-50 text-rose-700',
+}
+
+export function PlanLabels({
+  predictorMode,
+  predictionLabel,
+  className = '',
+}: {
+  predictorMode: string
+  predictionLabel: string
+  className?: string
+}) {
+  return (
+    <div className={`flex flex-wrap items-center gap-1.5 ${className}`}>
+      <StatusTag tone={predictorMode === 'dummy' ? 'warning' : 'neutral'}>
+        {estimateTitle(predictorMode, predictionLabel)}
+      </StatusTag>
+      <StatusTag tone="accent">APPROXIMATE DAY-7 PROXY</StatusTag>
+      <StatusTag tone="warning">SIMULATED prices</StatusTag>
+    </div>
+  )
 }
 
 export function StatusTag({
@@ -26,7 +47,7 @@ export function StatusTag({
 }) {
   return (
     <span
-      className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium leading-4 ${toneClasses[tone]} ${className}`}
+      className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium leading-4 ${toneClasses[tone]} ${className}`}
     >
       {children}
     </span>
@@ -37,7 +58,7 @@ type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'success'
 
 const variantClasses: Record<ButtonVariant, string> = {
   primary:
-    'border-indigo-600 bg-indigo-600 text-white hover:border-indigo-700 hover:bg-indigo-700 disabled:border-indigo-200 disabled:bg-indigo-200',
+    'border-teal-700 bg-teal-700 text-white hover:border-teal-800 hover:bg-teal-800 disabled:border-teal-200 disabled:bg-teal-200',
   secondary:
     'border-slate-300 bg-white text-slate-700 hover:border-slate-400 hover:bg-slate-50 hover:text-slate-950 disabled:border-slate-200 disabled:bg-slate-50 disabled:text-slate-400',
   ghost:
@@ -68,7 +89,7 @@ export function Button({
   return (
     <button
       type={type}
-      className={`inline-flex items-center justify-center gap-2 rounded-md border font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/50 focus-visible:ring-offset-2 disabled:cursor-not-allowed ${sizeClasses} ${variantClasses[variant]} ${className}`}
+      className={`inline-flex items-center justify-center gap-2 rounded-md border font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700/50 focus-visible:ring-offset-2 disabled:cursor-not-allowed ${sizeClasses} ${variantClasses[variant]} ${className}`}
       {...props}
     />
   )
@@ -137,7 +158,7 @@ export function Alert({
     warning: 'border-amber-200 bg-amber-50 text-amber-950',
     danger: 'border-rose-200 bg-rose-50 text-rose-800',
     success: 'border-emerald-200 bg-emerald-50 text-emerald-800',
-    info: 'border-indigo-200 bg-indigo-50 text-indigo-900',
+    info: 'border-teal-200 bg-teal-50 text-teal-800',
   }[tone]
   return (
     <div
@@ -223,7 +244,7 @@ export function TabList<T extends string>({
             tabIndex={active ? 0 : -1}
             onClick={() => onChange(item.id)}
             onKeyDown={(event) => handleKeyDown(event, index)}
-            className={`inline-flex min-h-9 items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/50 ${
+            className={`inline-flex min-h-9 items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700/50 ${
               active
                 ? 'bg-white text-slate-950 shadow-sm'
                 : 'text-slate-600 hover:bg-white/70 hover:text-slate-950'
@@ -232,7 +253,7 @@ export function TabList<T extends string>({
             {item.label}
             {typeof item.count === 'number' && (
               <span
-                className={`text-xs tabular-nums ${active ? 'text-indigo-600' : 'text-slate-400'}`}
+                className={`text-xs tabular-nums ${active ? 'text-teal-700' : 'text-slate-400'}`}
               >
                 {item.count}
               </span>
@@ -259,7 +280,7 @@ export function TabPanel({
       role="tabpanel"
       aria-labelledby={labelledBy}
       tabIndex={0}
-      className="rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/50"
+      className="rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700/50"
     >
       {children}
     </div>
@@ -269,11 +290,11 @@ export function TabPanel({
 export function LoadingState({ label = 'Loading…' }: { label?: string }) {
   return (
     <div role="status" className="flex items-center gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600">
-      <span className="h-4 w-4 animate-spin rounded-full border-2 border-slate-200 border-t-indigo-600" aria-hidden="true" />
+      <span className="h-4 w-4 animate-spin rounded-full border-2 border-slate-200 border-t-teal-700" aria-hidden="true" />
       {label}
     </div>
   )
 }
 
 export const inputClass =
-  'w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/15 disabled:bg-slate-50 disabled:text-slate-400'
+  'w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:border-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-700/15 disabled:bg-slate-50 disabled:text-slate-400'

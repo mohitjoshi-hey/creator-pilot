@@ -28,8 +28,7 @@ const InsightsPage = lazy(() =>
   import('./pages/InsightsPage').then((module) => ({ default: module.InsightsPage })),
 )
 
-const DEMO_SENTENCE =
-  'Plan a YouTube campaign for an AI productivity app with a budget of ₹10 lakh, prioritising education and technology.'
+const HEALTH_RETRY_MS = 5_000
 
 const STORAGE_KEY = 'creator-pilot.campaign-id'
 
@@ -77,7 +76,7 @@ function summarizeCreatorChange(campaign: CampaignOut): string {
 }
 
 export default function App() {
-  const [sentence, setSentence] = useState(DEMO_SENTENCE)
+  const [sentence, setSentence] = useState('')
   const [refinement, setRefinement] = useState('')
   const [campaign, setCampaign] = useState<CampaignOut | null>(null)
   const [creatorsNotice, setCreatorsNotice] = useState<string | null>(null)
@@ -92,14 +91,30 @@ export default function App() {
 
   useEffect(() => {
     let cancelled = false
-    fetchHealth()
-      .then((value) => {
-        if (!cancelled) setHealth(value)
-      })
-      .catch(() => {
-        if (!cancelled) setHealth(null)
-      })
+    let timer: number | undefined
 
+    function pollHealth() {
+      fetchHealth()
+        .then((value) => {
+          if (!cancelled) setHealth(value)
+        })
+        .catch(() => {
+          if (!cancelled) {
+            timer = window.setTimeout(pollHealth, HEALTH_RETRY_MS)
+          }
+        })
+    }
+
+    pollHealth()
+
+    return () => {
+      cancelled = true
+      if (timer !== undefined) window.clearTimeout(timer)
+    }
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
     const storedId = readStoredCampaignId()
     if (!storedId) {
       return () => {
@@ -111,7 +126,7 @@ export default function App() {
       .then((value) => {
         if (!cancelled) {
           setCampaign(value)
-          setSentence(value.parsed.original_sentence || DEMO_SENTENCE)
+          setSentence(value.parsed.original_sentence || '')
           setExpiredNotice(null)
         }
       })
@@ -249,6 +264,7 @@ export default function App() {
   } else if (route === 'planner') {
     content = (
       <PlannerPage
+        key={campaign?.campaign_id ?? 'new-campaign'}
         campaign={campaign}
         health={health}
         sentence={sentence}
@@ -259,6 +275,7 @@ export default function App() {
         onRefine={handleRefine}
         loading={loading}
         error={error}
+        onClearError={() => setError(null)}
         onNavigate={handleNavigate}
       />
     )

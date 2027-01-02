@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.core.formatting import format_views
 from app.schemas.campaign import AuditorOut
 from app.services.intent_parser import PRIORITY_KEYWORDS, keyword_matches
 from app.services.topics import topics_from_catalog_tags, topics_from_text
@@ -111,18 +112,19 @@ def audit_creator(
         "test_window_videos": int(metrics_raw.get("test_window_videos", 0)),
     }
     flags: list[str] = []
-    if metrics["median_growth_ratio_d0_to_d6"] > 40.0 or metrics["max_day_over_day_jump"] > 8.0:
-        flags.append(
-            "Unusual view-count trajectory "
-            f"(day-6/day-0 ratio {metrics['median_growth_ratio_d0_to_d6']:.1f}x, "
-            f"max day-over-day jump {metrics['max_day_over_day_jump']:.1f}x). "
-            "Flagged for human review; not an accusation."
-        )
+    growth_ratio = metrics["median_growth_ratio_d0_to_d6"]
+    day_jump = metrics["max_day_over_day_jump"]
+    if growth_ratio > 40.0 or day_jump > 8.0:
+        if day_jump > 8.0:
+            headline = f"Views jumped {format_views(round(day_jump))}x in a day"
+        else:
+            headline = f"Views grew {format_views(round(growth_ratio))}x over six days"
+        flags.append(f"{headline}. Flagged for human review; not an accusation.")
     if metrics["median_day_completeness_0_to_6"] < 0.7:
         flags.append(
-            "Incomplete daily observation window "
+            "Daily view data is incomplete "
             f"({metrics['median_day_completeness_0_to_6']:.0%} of days 0-6 present). "
-            "Data-quality flag for review."
+            "Flagged for human review; not an accusation."
         )
     brand_score, brand_reasons, brand_fit_reason = assess_brand_relevance(
         creator, priorities, campaign_topics

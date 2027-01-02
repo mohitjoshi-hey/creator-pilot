@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from app.core.formatting import example_allowances, examples_phrase, format_inr
+from app.core.formatting import example_allowances, examples_phrase, format_inr, format_views
 from app.schemas.campaign import (
     AuditorOut,
     ConflictOut,
@@ -18,6 +18,11 @@ from app.schemas.campaign import (
 )
 
 MAX_LISTED_EXAMPLES = 5
+
+
+def _signed_views(value: float) -> str:
+    sign = "+" if value > 0 else "−" if value < 0 else ""
+    return f"{sign}{format_views(abs(value))}"
 
 
 def build_why_not(
@@ -66,7 +71,7 @@ def build_why_not(
                 substitution = (
                     f"To stay within budget it could replace {lowest_selected.creator_id} "
                     f"(lowest value per rupee among selected); predicted views change by "
-                    f"{delta_views:+,.0f} (approximate day-7 proxy)."
+                    f"{_signed_views(delta_views)} (approximate day-7 proxy)."
                 )
             elif slack >= item.simulated_price_inr:
                 substitution = "It fits within remaining budget but has lower model value."
@@ -126,9 +131,9 @@ def build_given_up(
         summary = (
             f"Initial allocation spends {format_inr(total_allocated_inr)} of "
             f"{format_inr(budget_inr)} on {len(selected)} creators. The main trade-off is budget "
-            f"concentration: {len(unselected)} creators were left out; top alternatives are listed "
-            f"below. Remaining budget {format_inr(max(0.0, budget_inr - total_allocated_inr))} "
-            "is not spent."
+            f"concentration: {len(unselected)} creators were left out; top alternatives are in "
+            f"Campaign History. Remaining budget "
+            f"{format_inr(max(0.0, budget_inr - total_allocated_inr))} is not spent."
         )
     else:
         prev_selected = {item.creator_id: item for item in previous_revision.items if item.selected}
@@ -183,14 +188,15 @@ def build_given_up(
             parts.append("Selected creator set unchanged; only constraints/explanations changed.")
         if abs(views_delta) < 0.5:
             parts.append(
-                f"Predicted total views are unchanged at {predicted_total_views:,.0f} "
+                f"Predicted total views are unchanged at {format_views(predicted_total_views)} "
                 "(prediction estimate, approximate day-7 proxy)."
             )
         else:
             direction = "increased" if views_delta > 0 else "decreased"
             parts.append(
-                f"Predicted total views {direction} by {abs(views_delta):,.0f} to "
-                f"{predicted_total_views:,.0f} (prediction estimate, approximate day-7 proxy)."
+                f"Predicted total views {direction} by {format_views(abs(views_delta))} to "
+                f"{format_views(predicted_total_views)} (prediction estimate, approximate "
+                "day-7 proxy)."
             )
         summary = " ".join(parts)
 
@@ -231,7 +237,7 @@ def build_could_prove_wrong(
     for item in selected[:3]:
         evidence.append(
             f"If {item.creator_id} delivers fewer than its 80% lower bound of "
-            f"{item.lower_views:,.0f} views (approximate day-7 proxy), the case for its "
+            f"{format_views(item.lower_views)} views (approximate day-7 proxy), the case for its "
             f"{format_inr(item.allocation_inr)} simulated allocation weakens."
         )
     insufficient = [item.creator_id for item in selected if not item.history.sufficient_history]
@@ -294,7 +300,8 @@ def build_recommendation(
     upper = float(prediction.upper_views)
     predicted = float(prediction.predicted_views)
     predicted_range_text = (
-        f"{lower:,.0f}–{upper:,.0f} views (80% interval; point estimate {predicted:,.0f}; "
+        f"{format_views(lower)}–{format_views(upper)} views (80% interval; point estimate "
+        f"{format_views(predicted)}; "
         f"{prediction.target_label})"
     )
     earlier_posts = int(history.history_count)
@@ -347,12 +354,13 @@ def build_recommendation(
         )
     else:
         main_risk = (
-            f"Model uncertainty: the 80% interval spans {lower:,.0f}–{upper:,.0f} views on an "
+            f"Model uncertainty: the 80% interval spans {format_views(lower)}–"
+            f"{format_views(upper)} views on an "
             "approximate day-7 proxy; actual campaign outcomes may differ."
         )
 
     prove_wrong = (
-        f"If realised new-post views fall below the 80% lower bound of {lower:,.0f} views "
+        f"If realised new-post views fall below the 80% lower bound of {format_views(lower)} views "
         f"({prediction.target_label}), the case for {creator_id}'s allocation weakens and the "
         "prediction/plan should be revised."
     )

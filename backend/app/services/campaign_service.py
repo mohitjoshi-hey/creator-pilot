@@ -33,7 +33,7 @@ from app.core.config import (
     TOTAL_RANGE_NOTE,
     campaign_db_path,
 )
-from app.core.formatting import examples_phrase, format_inr
+from app.core.formatting import examples_phrase, format_inr, format_views
 from app.schemas.campaign import (
     AgentEffectOut,
     AgentReports,
@@ -1416,7 +1416,7 @@ class CampaignService:
         ):
             creator_id = str(focus.get("creator_id", ""))
             needed_numbers = {
-                f"{float(focus.get(key, 0)):,.0f}"
+                format_views(float(focus.get(key, 0)))
                 for key in ("predicted_views", "allocation_inr", "lower_views", "upper_views")
             }
             if creator_id not in message or not any(token in message for token in needed_numbers):
@@ -1764,7 +1764,7 @@ class CampaignService:
                     f"with {format_inr(revision.allocated_inr)} "
                     f"{revision.pricing_label} allocation across "
                     f"{len(revision.selected_creator_ids)} selected creators and "
-                    f"{revision.predicted_total_views:,.0f} predicted views."
+                    f"{format_views(revision.predicted_total_views)} predicted views."
                 )
             else:
                 summary = (
@@ -1772,7 +1772,7 @@ class CampaignService:
                     f"with {format_inr(revision.allocated_inr)} "
                     f"{revision.pricing_label} allocation across "
                     f"{len(revision.selected_creator_ids)} selected creators and "
-                    f"{revision.predicted_total_views:,.0f} predicted views. "
+                    f"{format_views(revision.predicted_total_views)} predicted views. "
                     "I have not approved this plan; chat messages cannot approve a plan. Click "
                     "the Approve plan button to approve it."
                 )

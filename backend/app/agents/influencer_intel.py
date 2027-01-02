@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.core.formatting import format_views
 from app.schemas.campaign import HistoryComparison, PredictionOut, RisingCreatorOut
 from app.services.predictor import Predictor
 
@@ -21,14 +22,14 @@ def compare_with_history(creator: dict[str, Any], prediction: PredictionOut) -> 
         direction = "above" if diff_pct >= 0 else "below"
         comparison = (
             f"Model prediction is {abs(diff_pct):.1f}% {direction} the creator's "
-            f"historical approximate day-7 proxy average ({history_avg:,.0f} views over "
+            f"historical approximate day-7 proxy average ({format_views(history_avg)} views over "
             f"{history_count} earlier videos)."
         )
     elif history_count > 0 and history_avg is not None:
         comparison = (
             f"Limited history ({history_count} earlier video"
             f"{'s' if history_count != 1 else ''}; approximate day-7 proxy average "
-            f"{history_avg:,.0f} views). Not enough for a reliable history comparison."
+            f"{format_views(history_avg)} views). Not enough for a reliable history comparison."
         )
     else:
         comparison = (
@@ -72,9 +73,9 @@ def assess_rising_creator(creator: dict[str, Any]) -> RisingCreatorOut:
             min_posts=RISING_MIN_POSTS,
             threshold_ratio=RISING_VIEWS_TO_FOLLOWERS_THRESHOLD,
             note=(
-                f"Rising signal: historical average approximate day-7 proxy is "
-                f"{history_avg:,.0f} views across {history_count} earlier completed post(s), "
-                f"{ratio:.2f}x follower count (heuristic threshold >= "
+                "Rising signal: historical average approximate day-7 proxy is "
+                f"{format_views(history_avg)} views across {history_count} earlier completed "
+                f"post(s), {ratio:.2f}x follower count (heuristic threshold >= "
                 f"{RISING_VIEWS_TO_FOLLOWERS_THRESHOLD:.0%}x over >= {RISING_MIN_POSTS} "
                 "posts). Review signal only; not a forecast or an accusation."
             ),

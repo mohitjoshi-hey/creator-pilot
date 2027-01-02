@@ -1,10 +1,16 @@
 import { useMemo, useState } from 'react'
 import { Search } from 'lucide-react'
-import type { CampaignOut, CreatorPlanItem } from '../types'
+import { formatNumber } from '../api'
+import type { CampaignOut } from '../types'
 import { REVIEW_DISCLOSURE } from '../lib/copy'
+import {
+  REVIEW_SCOPE_NOTE,
+  reviewCounts,
+  reviewSummarySentence,
+} from '../lib/reviewFlags'
 import { useCreatorSearch } from '../lib/useCreatorSearch'
 import { Alert, Button, EmptyState, Panel, TabList, TabPanel, inputClass } from './ui'
-import { CreatorRow } from './CreatorRow'
+import { CreatorTable } from './CreatorTable'
 import { WhyNotPanel } from './WhyNotPanel'
 
 type CreatorsTabId = 'picked' | 'needs_review' | 'excluded' | 'why_not' | 'search'
@@ -35,23 +41,9 @@ export function CreatorsTab({
     () => revision.items.filter((item) => item.selection_status === 'excluded'),
     [revision.items],
   )
-  const pendingHoldItems = useMemo(
-    () =>
-      revision.items.filter(
-        (item) => item.conflict.active && !item.conflict.override_applied,
-      ),
-    [revision.items],
-  )
-  const reviewOnlyItems = useMemo(
-    () =>
-      revision.items.filter(
-        (item) =>
-          item.auditor.review_required &&
-          !(item.conflict.active && !item.conflict.override_applied),
-      ),
-    [revision.items],
-  )
-  const needsReviewCount = pendingHoldItems.length + reviewOnlyItems.length
+  const review = useMemo(() => reviewCounts(revision.items), [revision.items])
+  const reviewItems = review.items
+  const needsReviewCount = review.total
 
   const trimmedQuery = searchQuery.trim()
   const searchActive = tab === 'search' && trimmedQuery.length >= 2
@@ -72,53 +64,27 @@ export function CreatorsTab({
     { id: 'search', label: 'Search' },
   ]
 
-  function renderCreatorRow(item: CreatorPlanItem) {
-    return (
-      <CreatorRow
-        key={item.creator_id}
-        item={item}
-        busy={busy}
-        pendingAction={pendingAction}
-        agentEffects={revision.agent_effects}
-        disagreementRule={revision.disagreement_rule}
-        supportedSpendRuleMet={revision.supported_spend_rule_met}
-        supportedSpendTargetPct={Math.round(revision.supported_spend_target * 100)}
-        onExclude={onExclude}
-        onInclude={onInclude}
-        onOverrideConflict={onOverrideConflict}
-      />
-    )
+  const rowProps = {
+    busy,
+    pendingAction,
+    agentEffects: revision.agent_effects,
+    disagreementRule: revision.disagreement_rule,
+    supportedSpendRuleMet: revision.supported_spend_rule_met,
+    supportedSpendTargetPct: Math.round(revision.supported_spend_target * 100),
+    onExclude,
+    onInclude,
+    onOverrideConflict,
   }
 
   return (
     <div className="cp-fade-in space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-base font-semibold text-slate-950">Creator review</h2>
-          <p className="mt-1 max-w-3xl text-sm leading-5 text-slate-500">
-            {REVIEW_DISCLOSURE}
-          </p>
-        </div>
-      </div>
-
       {needsReviewCount > 0 && (
-        <Alert tone="warning" title="Payment holds and review flags">
+        <Alert tone="warning" title="Review flags">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="space-y-1 text-sm leading-5">
-              {pendingHoldItems.length > 0 && (
-                <p>
-                  <strong>{pendingHoldItems.length}</strong> creator
-                  {pendingHoldItems.length === 1 ? '' : 's'} on a payment hold — verify before
-                  paying and override only after human review.
-                </p>
-              )}
-              {reviewOnlyItems.length > 0 && (
-                <p>
-                  <strong>{reviewOnlyItems.length}</strong> creator
-                  {reviewOnlyItems.length === 1 ? '' : 's'} flagged for human review.
-                </p>
-              )}
-              <p>{REVIEW_DISCLOSURE}</p>
+              <p className="font-medium">{reviewSummarySentence(review)}</p>
+              <p className="text-xs text-amber-900">{REVIEW_SCOPE_NOTE}</p>
+              <p className="text-xs text-amber-900">{REVIEW_DISCLOSURE}</p>
             </div>
             <Button size="sm" variant="secondary" onClick={() => setTab('needs_review')}>
               Open Needs review
@@ -147,10 +113,16 @@ export function CreatorsTab({
               </div>
             ) : (
               <>
-                <div className="border-b border-slate-200 px-4 py-3 text-xs font-medium text-slate-500 sm:px-5">
+                <div className="border-b border-slate-200 px-4 py-3 text-sm font-semibold text-slate-950 sm:px-5">
                   Picked creators ({selectedItems.length})
                 </div>
-                {selectedItems.map(renderCreatorRow)}
+                <CreatorTable
+                  key={`picked-${revision.revision_id}`}
+                  items={selectedItems}
+                  defaultSortKey="spend"
+                  defaultSortDirection="desc"
+                  {...rowProps}
+                />
               </>
             )}
           </Panel>
@@ -169,26 +141,16 @@ export function CreatorsTab({
               </div>
             ) : (
               <>
-                {pendingHoldItems.length > 0 && (
-                  <div>
-                    <div className="border-b border-slate-200 bg-amber-50/50 px-4 py-3 text-xs font-medium text-amber-900 sm:px-5">
-                      Payment holds ({pendingHoldItems.length})
-                    </div>
-                    {pendingHoldItems.map(renderCreatorRow)}
-                  </div>
-                )}
-                {reviewOnlyItems.length > 0 && (
-                  <div
-                    className={
-                      pendingHoldItems.length > 0 ? 'border-t border-slate-200' : undefined
-                    }
-                  >
-                    <div className="border-b border-slate-200 px-4 py-3 text-xs font-medium text-slate-500 sm:px-5">
-                      Review flags ({reviewOnlyItems.length})
-                    </div>
-                    {reviewOnlyItems.map(renderCreatorRow)}
-                  </div>
-                )}
+                <div className="border-b border-slate-200 px-4 py-3 text-sm font-semibold text-slate-950 sm:px-5">
+                  Creators needing review ({needsReviewCount})
+                </div>
+                <CreatorTable
+                  key={`needs_review-${revision.revision_id}`}
+                  items={reviewItems}
+                  defaultSortKey="spend"
+                  defaultSortDirection="desc"
+                  {...rowProps}
+                />
               </>
             )}
           </Panel>
@@ -207,10 +169,16 @@ export function CreatorsTab({
               </div>
             ) : (
               <>
-                <div className="border-b border-slate-200 px-4 py-3 text-xs font-medium text-slate-500 sm:px-5">
+                <div className="border-b border-slate-200 px-4 py-3 text-sm font-semibold text-slate-950 sm:px-5">
                   Excluded creators ({excludedItems.length})
                 </div>
-                {excludedItems.map(renderCreatorRow)}
+                <CreatorTable
+                  key={`excluded-${revision.revision_id}`}
+                  items={excludedItems}
+                  defaultSortKey="spend"
+                  defaultSortDirection="desc"
+                  {...rowProps}
+                />
               </>
             )}
           </Panel>
@@ -256,14 +224,20 @@ export function CreatorsTab({
                     : searchError
                       ? searchError
                       : searchResult
-                        ? `${searchResult.total_matches} other creator${searchResult.total_matches === 1 ? '' : 's'} matched; showing ${searchResult.returned} of up to 30 results.`
+                        ? `${formatNumber(searchResult.total_matches, 0)} other creator${searchResult.total_matches === 1 ? '' : 's'} matched; showing ${formatNumber(searchResult.returned, 0)} of up to 30 results.`
                         : 'Type at least 2 characters to search.'}
               </p>
             </Panel>
 
             <Panel className="overflow-hidden">
               {searchResult?.items.length ? (
-                searchResult.items.map(renderCreatorRow)
+                <CreatorTable
+                  key={`search-${revision.revision_id}-${trimmedQuery}`}
+                  items={searchResult.items}
+                  defaultSortKey="views"
+                  defaultSortDirection="desc"
+                  {...rowProps}
+                />
               ) : (
                 <div className="p-4">
                   <EmptyState
